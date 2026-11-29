@@ -17,6 +17,9 @@ python -m hwcopilot.site          # http://localhost:8000
 - 첫 화면은 formlab(`frontend/`)이고, 설계를 요청하면 엔진이 부품·배선·3D 모델·STL 을 만듭니다.
 - 프로젝트 상세 화면(배선도·조립 단계·문서)은 `/p/<ID>` 입니다 (`hwcopilot/web`).
 - AI: `.env` 에 키와 `HWCOPILOT_USE_AI=1` 이 있으면 켜집니다 (설계 한 번에 수 분, 사용료 발생). 3D 모양만 AI 로 그리려면 `HWCOPILOT_AI_3D=1`.
+- AI CAD: `HWCOPILOT_AI_CAD=1` 이면 템플릿에 없는 전용 부품을 Claude 가 build123d 코드로 설계해 STL·STEP 을 만듭니다
+  (`hwcopilot/services/cad_ai.py`). AI 가 쓴 코드를 구문 검사 뒤 별도 프로세스로 실행하지만 진짜 샌드박스는 아니므로
+  자기 컴퓨터에서만 켜고, 여러 사람이 쓰는 서버(Vercel 등)에는 켜지 마세요.
 - 화면 개발은 [frontend/README.md](frontend/README.md), 배포는 [DEPLOY.md](DEPLOY.md).
 
 ## 구조

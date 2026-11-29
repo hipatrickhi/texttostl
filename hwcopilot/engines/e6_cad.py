@@ -20,6 +20,9 @@ AI가 맡는 부분 : 변경 요청 문장을 템플릿 매개변수 조정으�
   5. 공정은 E8 과 같은 mfg.route 로 미리 정해 그 공정의 하한(벽·구멍·베드)을 적용한다. E8 의 ProcessPlan 이
      있거나 사용자가 공정을 잠갔으면 그것을 따른다 (계약: ProcessPlan → E6).
   6. 질량은 calc.mass_from_volume 으로 계산하고 관문이 다시 계산한다. 입력 부품이 추정값이면 결과도 추정.
+  7. (선택) AI 자유 형식 CAD: HWCOPILOT_AI_CAD=1 이면 템플릿에 없는 전용 부품을 Claude 가 build123d 코드로
+     설계한다 (services/cad_ai.py — 구문 검사 → 별도 프로세스 실행 → 실패하면 오류를 되먹여 최대 2회 수정).
+     결과는 'ai_estimate' 로 표시하고, 다음 실행에서는 저장된 코드를 다시 쓴다 (변경 요청이 있을 때만 다시 설계).
 """
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ import copy
 import math
 from typing import Any
 
-from ..services import cad, layout, mfg
+from ..services import cad, cad_ai, layout, mfg
 from ..services import frames as fr
 from .base import MAX_RETRIES, Engine, RunResult, Task
 
@@ -83,9 +86,17 @@ class CadEngine(Engine):
                 opts.setdefault(k, {}).update(fix)
                 notes.append(f"{k}: 검사 실패를 고쳐 다시 만듦 {fix}")
 
+        ai_designs, ai_cad_used = self._ai_designs(ctx, designs, notes)
+        for d in ai_designs:
+            self._finish(d, ctx)
+        rule_count = len(designs)
+        designs += ai_designs
+        ai_used = ai_used or ai_cad_used
         if not designs:
             msg = ctx["skip_reason"] or "만들 전용 부품이 없습니다."
             return self._commit([], ctx, notes, msg, ai_used)
+        if not rule_count and ctx["skip_reason"]:
+            notes.insert(0, ctx["skip_reason"])
         return self._commit(designs, ctx, notes, "", ai_used)
 
     # ================================================================ 문맥
@@ -119,14 +130,17 @@ class CadEngine(Engine):
             hint = cr.get("hint") or {}
             if hint.get("key") and hint.get("opt"):
                 ctx["adjust"].setdefault(hint["key"], {}).update(hint["opt"])
-            elif self.llm.available() and ctx["existing"]:
+            elif cad_ai.enabled() and any(c.get("template") == cad_ai.TEMPLATE for c in ctx["existing"].values()):
+                ctx.setdefault("ai_feedback", []).append(cr["reason"])  # AI 부품은 코드를 다시 설계한다
+            elif self.llm.available() and any(c.get("template") in cad.templates() for c in ctx["existing"].values()):
                 table = [{"key": k, "template": c["template"], "params": cad.templates()[c["template"]]["defaults"]}
-                         for k, c in ctx["existing"].items()]
+                         for k, c in ctx["existing"].items() if c.get("template") in cad.templates()]
                 ai = self.tool("llm.cad_params", self.llm.json, system=_AI_SYSTEM,
                                prompt=f"요청: {cr['reason']}\n부품: {table}", schema=_AI_SCHEMA,
                                engine=self.code, log=self.graph.ai_log)
                 for ch in (ai or {}).get("changes", []):
-                    if ch["key"] in ctx["existing"] and ch["param"] in cad.templates()[ctx["existing"][ch["key"]]["template"]]["defaults"]:
+                    tpl = cad.templates().get(ctx["existing"].get(ch["key"], {}).get("template"))
+                    if tpl and ch["param"] in tpl["defaults"]:
                         ctx["adjust"].setdefault(ch["key"], {})[ch["param"]] = ch["value"]
                         ai_used = True
             ctx.setdefault("cr_done", []).append(cr["id"])
@@ -639,6 +653,65 @@ class CadEngine(Engine):
         bundle = 1.15 * math.sqrt(len(ods)) * max(ods) + 2.0
         return round(max(float(o["cable_hole_mm"]), bundle), 1)
 
+    # ---------------------------------------------------------------- AI 자유 형식 CAD (선택)
+    def _ai_designs(self, ctx: dict[str, Any], rule_designs: list[dict[str, Any]],
+                    notes: list[str]) -> tuple[list[dict[str, Any]], bool]:
+        """HWCOPILOT_AI_CAD=1 일 때 Claude 가 build123d 코드로 전용 부품을 설계한다. 반환: (설계들, AI 호출 여부).
+        저장된 AI 부품이 있고 변경 요청이 없으면 Claude 를 다시 부르지 않고 그 코드를 다시 쓴다."""
+        if not cad_ai.enabled():
+            return [], False
+        previous = [{"key": c["key"], "purpose": c.get("purpose", ""), "qty": c.get("qty", 1),
+                     "material": c.get("material", "pla"), "min_wall_mm": c["params"].get("min_wall_mm", 1.6),
+                     "code": c["params"].get("code", "")}
+                    for c in ctx["existing"].values() if c.get("template") == cad_ai.TEMPLATE]
+        feedback = ctx.get("ai_feedback", [])
+        specs, ai_used = previous, False
+        if (feedback or not previous) and self.llm.available():
+            briefs = self.graph.by_type("Brief")
+            parts = [{"id": pid, "name": p.get("name", ""), "qty": p.get("qty", 1), "role": ctx["role_of"].get(pid),
+                      "envelope": (p.get("mech") or {}).get("envelope_mm")} for pid, p in ctx["parts"].items()]
+            rules = [{"key": d["key"], "purpose": d["purpose"], "bbox_mm": d["geom"]["bbox_mm"]} for d in rule_designs]
+            prompt = cad_ai.design_prompt(" ".join(b["text"] for b in briefs), parts, rules, previous, feedback)
+            got = self.tool("llm.cad_code", self.llm.json, system=cad_ai.SYSTEM, prompt=prompt,
+                            schema=cad_ai.schema(), engine=self.code, log=self.graph.ai_log, effort="high")
+            if got is not None:
+                specs, ai_used = got.get("parts", [])[:4], True
+            else:
+                notes.append("AI CAD 설계 요청이 실패해 이전 AI 부품을 그대로 씁니다" if previous else
+                             "AI CAD 설계 요청이 실패했습니다")
+        taken = {d["key"] for d in rule_designs}
+        out: list[dict[str, Any]] = []
+        for spec in specs:
+            raw = str(spec.get("key", "")).split(":")[-1]
+            key = "ai:" + ("".join(ch if ch.isalnum() else "_" for ch in raw.lower()).strip("_") or "part")
+            while key in taken:
+                key += "_2"
+            taken.add(key)
+            spec = dict(spec)
+            run = cad_ai.run_code(spec["code"], key)
+            for _ in range(2):  # 실패하면 오류를 되먹여 고친다
+                if run["ok"] or not self.llm.available():
+                    break
+                fix = self.llm.json(system=cad_ai.SYSTEM, prompt=cad_ai.fix_prompt(spec, run["error"]),
+                                    schema=cad_ai.FIX_SCHEMA, engine=self.code, log=self.graph.ai_log, effort="high")
+                if not fix:
+                    break
+                ai_used = True
+                spec.update(fix)
+                run = cad_ai.run_code(spec["code"], key)
+            if not run["ok"]:
+                notes.append(f"{key}: AI CAD 코드를 만들지 못함 — {str(run['error'])[:200]}")
+                continue
+            wall = float(spec.get("min_wall_mm") or 1.6)
+            material = spec.get("material") if spec.get("material") in cad.library()["materials"] else "pla"
+            out.append({"key": key, "template": cad_ai.TEMPLATE, "kernel": cad_ai.KERNEL,
+                        "purpose": spec.get("purpose") or key, "qty": max(1, int(spec.get("qty") or 1)),
+                        "params": {"code": spec["code"], "min_wall_mm": wall},
+                        "sites": [], "carrier": False, "inputs": [], "material": material, "attach_holes": [],
+                        "unplaced": [], "notes": ["AI 가 쓴 build123d 코드로 만든 부품 — 치수를 직접 확인하세요"],
+                        "geom": cad_ai.geometry(run["measured"], wall), "ai_run": run})
+        return out, ai_used
+
     # ---------------------------------------------------------------- 공통: 형상 만들기·검사·수정
     def _design(self, key: str, template: str, purpose: str, params: dict[str, Any], qty: int,
                 sites: list[dict[str, Any]], carrier: bool = False, inputs: list[str] | None = None,
@@ -733,6 +806,8 @@ class CadEngine(Engine):
         by_key = {d["key"]: d for d in designs}
         for d in designs:  # 점 탐침은 자식 형상이 모두 정해진 뒤에
             d["checks"] = cad.inspect(d["geom"], d["limits"], self._probes(d, by_key))
+            if d.get("ai_run"):
+                d["checks"] = cad_ai.mark_checks(d["checks"], d["ai_run"]["measured"])
         existing = ctx["existing"]
         cads = {c.get("key"): c for c in g.by_type("CadSource")}
         p = self.new_patch("전용 부품 설계 (템플릿 + 매개변수, 커널 실행, 형상 검사)", ai=ai_used)
@@ -741,7 +816,10 @@ class CadEngine(Engine):
         for d in designs:
             args = (d["template"], d["kernel"], d["params"], d["key"].replace(":", "_"))
             # 부품 수만큼 부르므로 상한(12회) 안에서만 도구 호출로 센다 (mfg.route 와 같은 방식) — 부품이 많아도 실패하지 않게
-            run = self.tool("cad.run", cad.run, *args) if self._tool_calls < self._max_tool_calls else cad.run(*args)
+            if d.get("ai_run"):  # 이미 실행·측정함 (cad_ai.run_code)
+                run = {"kernel": "build123d", "files": d["ai_run"]["files"], "measured": None, "error": None}
+            else:
+                run = self.tool("cad.run", cad.run, *args) if self._tool_calls < self._max_tool_calls else cad.run(*args)
             if run["measured"]:
                 d["checks"] = cad.inspect(d["geom"], d["limits"], self._probes(d, by_key), run["measured"])
             mat = cad.material(d["material"])
@@ -750,7 +828,7 @@ class CadEngine(Engine):
             level = 0 if ctx["domain_verified"] else 2
             for pid in d["inputs"]:
                 level = max(level, LEVEL.get(ctx["parts"].get(pid, {}).get("verified", "unverified"), 2))
-            if ai_used:
+            if ai_used or d.get("ai_run"):
                 level = max(level, 1)
             sites = [{**s, "part": ref[s["part"][1:]] if s["part"].startswith("@") else s["part"]} for s in d["sites"]]
             node = {"type": "CustomPart", "key": d["key"], "template": d["template"], "purpose": d["purpose"],
@@ -762,7 +840,8 @@ class CadEngine(Engine):
             if run["error"]:
                 node["kernel_error"] = run["error"]
             src = {"type": "CadSource", "key": d["key"], "template": d["template"], "params": d["params"],
-                   "kernel": run["kernel"], "code": run["files"][0], "files": run["files"], "verified": "rule"}
+                   "kernel": run["kernel"], "code": run["files"][0], "files": run["files"],
+                   "verified": "ai_estimate" if d.get("ai_run") else "rule"}
             self._upsert(p, existing.get(d["key"]), node, ref[d["key"]])
             self._upsert(p, cads.get(d["key"]), src, cref[d["key"]])
             for pid in d["inputs"]:
