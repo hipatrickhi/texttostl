@@ -4,10 +4,10 @@ import { defineSettings } from "./lib/settings";
 import { defineStatuses } from "./lib/status";
 
 export const content = {
-  title: "BAZE 템플릿",
+  title: "Formlab — 상상을, 만들 수 있게",
   owner: {
-    title: "가게 관리",
-    members: ["정은재", "한도윤"],
+    title: "설계 관리",
+    members: [] as string[],
   },
 };
 

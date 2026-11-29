@@ -1,1 +1,1 @@
-{ "data": { "tables": [] }, "secrets": ["ADMIN_TOKEN"] }
+{ "data": { "tables": ["design_project"] }, "secrets": ["BAZE_API_KEY", "ADMIN_TOKEN"] }

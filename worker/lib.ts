@@ -1,7 +1,7 @@
 // 템플릿 공통 Worker 도구. 템플릿마다 그대로 복사해 쓴다(템플릿은 서로 import 하지 않는다).
 import type { Context, MiddlewareHandler } from "hono";
 
-export type Bindings = { DB: D1Database; ASSETS: Fetcher; ADMIN_TOKEN?: string };
+export type Bindings = Env & { ADMIN_TOKEN?: string };
 
 /** 문자열만 받고, 앞뒤 공백을 자르고, 길이를 제한한다. 문자열이 아니면 "". */
 export const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");

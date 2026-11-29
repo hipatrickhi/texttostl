@@ -6,5 +6,7 @@
   "compatibility_date": "2025-10-01",
   "assets": { "directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
   "d1_databases": [{ "binding": "DB", "database_name": "app", "database_id": "local" }],
-  "vars": {}
+  "vars": {},
+  "secrets": { "required": ["BAZE_API_KEY", "BAZE_API_BASE"] },
+  "observability": { "enabled": true }
 }

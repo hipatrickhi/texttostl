@@ -1,4 +1,14 @@
 -- 배포 때 BAZE 가 이 파일을 D1 에 적용한다. 바꿀 때는 기존 표를 지우지 말고 더하기만 한다.
+CREATE TABLE IF NOT EXISTS design_project (
+  id TEXT PRIMARY KEY,
+  owner_key TEXT NOT NULL,
+  submitted_by TEXT,
+  prompt TEXT NOT NULL,
+  title TEXT NOT NULL,
+  result TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_design_project_owner ON design_project(owner_key, created_at);
 CREATE TABLE IF NOT EXISTS rate_limit (
   key TEXT PRIMARY KEY,
   count INTEGER NOT NULL,
