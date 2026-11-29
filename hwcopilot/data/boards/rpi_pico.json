@@ -38,5 +38,12 @@
   "i2c": [{"sda": "GP4", "scl": "GP5"}, {"sda": "GP6", "scl": "GP7"}],
   "spi": [{"sck": "GP18", "mosi": "GP19", "miso": "GP16"}],
   "uart": [{"tx": "GP0", "rx": "GP1"}, {"tx": "GP8", "rx": "GP9"}],
-  "software_uart": false
+  "software_uart": false,
+  "physical_pins_src": "Raspberry Pi Pico 데이터시트 핀 배치도. 1번 핀은 USB 단자 쪽 왼쪽 위, 반시계 방향으로 40번까지. 화면에 'GP4 · 6번 핀'처럼 보여 주는 데 씀.",
+  "physical_pins": {
+    "GP0": 1, "GP1": 2, "GP2": 4, "GP3": 5, "GP4": 6, "GP5": 7, "GP6": 9, "GP7": 10, "GP8": 11, "GP9": 12,
+    "GP10": 14, "GP11": 15, "GP12": 16, "GP13": 17, "GP14": 19, "GP15": 20, "GP16": 21, "GP17": 22, "GP18": 24,
+    "GP19": 25, "GP20": 26, "GP21": 27, "GP22": 29, "GP26": 31, "GP27": 32, "GP28": 34,
+    "GND": [3, 8, 13, 18, 23, 28, 33, 38], "RUN": 30, "ADC_VREF": 35, "3V3(OUT)": 36, "3V3_EN": 37, "VSYS": 39, "VBUS": 40
+  }
 }

@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from ..graph.store import ProjectGraph
+from ..services import wiring
 
 COLOR = {"구조": "#c9ccc6", "구동": "#a5aab0", "제어": "#3b7270", "센서": "#d9dedc", "전원": "#d8a86c", "기타": "#aebdcc"}
 PRINTED_COLOR = "#d6c7a1"          # 3D 출력 부품 (formlab 디자인 가이드의 '모래색 덮개')
@@ -34,6 +35,36 @@ def category(role: str) -> str:
     if role in ("chassis", "frame", "waterproof_enclosure", "enclosure"):
         return "구조"
     return "기타"
+
+
+def kind(role: str) -> str:
+    """3D 화면에서 모양을 꾸밀 때 쓰는 부품 종류 (보드는 핀 헤더·칩, 모듈은 칩·핀 한 줄 등)."""
+    role = role or ""
+    if role in ("controller", "vision_compute"):
+        return "board"
+    if (role.startswith("sensor") or role.endswith("_sensor") or role.endswith("_driver")
+            or role in ("esc", "comms", "imu", "data_logger", "vision")):
+        return "module"
+    if role == "power_source":
+        return "battery"
+    if role in ("power_regulation", "servo_power"):
+        return "module"
+    if role in ("drive_motor", "servo", "thruster", "bldc_motor", "actuator"):
+        return "motor"
+    return ""
+
+
+def _pin_label(g: ProjectGraph, part_id: str, pin: str) -> str:
+    """보드 핀이면 보드 위 실제 핀 번호를 붙인다: 'GP4' -> 'GP4 · 6번 핀' (data/boards 의 physical_pins)."""
+    cid = (g.nodes.get(part_id) or {}).get("catalog_id") or ""
+    if not cid.startswith("cat:mcu/"):
+        return pin
+    phys = ((wiring.board(cid) or {}).get("physical_pins") or {}).get(pin.split(" #")[0])
+    if phys is None:
+        return pin
+    if isinstance(phys, list):
+        return f"{pin} · {', '.join(str(x) for x in phys[:3])}번 핀 중 하나"
+    return f"{pin} · {phys}번 핀"
 
 
 def _nodes(g: ProjectGraph, t: str) -> list[dict[str, Any]]:
@@ -94,7 +125,8 @@ def _parts(g: ProjectGraph, pid: str) -> tuple[list[dict[str, Any]], dict[str, s
         spec = " · ".join(x for x in (maker_mpn, _price(offer), "가격·재고는 구매 전에 확인해 주세요") if x)
         cat = category(n.get("role", ""))
         part = {"id": n["id"], "name": n.get("name") or n["id"], "quantity": int(n.get("qty") or 1),
-                "category": cat, "spec": spec, "query": maker_mpn or n.get("name") or ""}
+                "category": cat, "spec": spec, "query": maker_mpn or n.get("name") or "",
+                "role": n.get("role", ""), "kind": kind(n.get("role", ""))}
         if sources:
             part["sources"] = sources
         parts.append(part)
@@ -111,6 +143,7 @@ def _parts(g: ProjectGraph, pid: str) -> tuple[list[dict[str, Any]], dict[str, s
         ) if x)
         parts.append({"id": c["id"], "name": c.get("purpose") or c.get("template") or c["id"],
                       "quantity": int(c.get("qty") or 1), "category": "구조", "spec": spec, "query": "",
+                      "role": "printed", "kind": "printed",
                       "sources": [{"title": f"{f['format'].upper()} 파일 받기 ({f['name']})",
                                    "url": f"/api/p/{pid}/file/{f['sha256']}"} for f in files]})
         colors[c["id"]] = PRINTED_COLOR
@@ -159,7 +192,7 @@ def _connections(g: ProjectGraph, ids: set[str]) -> list[dict[str, Any]]:
         cls = net.get("cls")
         kind = "power" if cls == "power" else "ground" if cls == "ground" else "signal"
         members = [_member(m) for m in net.get("members") or []]
-        members = [m for m in members if m[0] in ids]
+        members = [(m[0], _pin_label(g, m[0], m[1])) for m in members if m[0] in ids]
         if len(members) < 2:
             continue
         wire = net.get("wire") or {}
