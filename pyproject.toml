@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "hwcopilot"
 version = "0.1.0"
 description = "하드웨어 과제연구 AI 코파일럿 — 엔진 코어"
-requires-python = ">=3.10"
+requires-python = ">=3.11,<3.15"   # build123d(STL) 가 3.11~3.14 만 지원 (Vercel 의 uv lock 이 이 범위로 푼다)
 # 웹사이트·엔진 실행에 필요한 것 (Vercel 함수도 이 목록을 설치한다)
 dependencies = ["starlette>=0.40,<2", "pint>=0.24", "anthropic>=0.40"]
 
