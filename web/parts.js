@@ -90,22 +90,32 @@ export function filterParts(parts, { query, category, store, kind }) {
   const tokens = query.trim().toLowerCase().normalize('NFKC').split(/\s+/).filter(Boolean);
   return parts.flatMap((part) => {
     if (category && part.category !== category) return [];
-    const haystack = `${part.name} ${part.spec}`.toLowerCase().normalize('NFKC');
+    const haystack = `${part.name} ${part.spec} ${part.suggestion?.title || ''} ${part.suggestion?.model || ''}`.toLowerCase().normalize('NFKC');
     if (!tokens.every((token) => haystack.includes(token))) return [];
     const links = part.links.filter((link) => (!store || link.store === store) && (!kind || link.kind === kind));
-    return links.length ? [{ ...part, links }] : [];
+    return links.length || (!store && !kind) ? [{ ...part, links }] : [];
   });
 }
 
-export function exportParts(parts) {
-  function csv(value) {
+function csvRows(rows) {
+  const csv = (input) => {
+    const value = String(input ?? '');
     const safe = /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(value) ? `'${value}` : value;
     return `"${safe.replaceAll('"', '""')}"`;
-  }
-  const rows = [['품명', '규격', '수량', '분류', '구매처', '링크 유형', '링크', '모델', '단가(부가세 별도·원)', '단가(부가세 포함·원)', '재고', '준비·발송 안내', '배송 안내', '배송비 안내', '제조사 조달 안내', '확인일', '추천']];
-  for (const { name, spec, quantity, category, links } of parts) for (const link of links) {
-    const { store, kind, url, model, price, taxIncluded, stock, prep, delivery, shipping, lead, checked, quote, recommended } = link;
-    rows.push([name, spec, quantity, category, store, kind === 'catalog' ? quote ? '견적 문의' : '확인된 상품' : kind === 'direct' ? 'CSV 상품 링크' : '쇼핑몰 검색', url, model, price, taxIncluded, stock, prep, delivery, shipping, lead, checked, recommended ? '추천' : ''].map((value) => String(value ?? '')));
-  }
+  };
   return '\uFEFF' + rows.map((row) => row.map(csv).join(',')).join('\r\n');
+}
+
+export function exportBom(parts) {
+  return csvRows([['품명', '규격', '수량', '분류', '출처', '확인 필요'], ...parts.map((part) => [part.name, part.spec, part.quantity, part.category, part.origin,
+    [!part.spec && '모델', !part.quantity && '수량'].filter(Boolean).join(' · ')])]);
+}
+
+export function exportParts(parts) {
+  const rows = [['품명', '규격', '수량', '분류', '구매처', '링크 유형', '링크', '모델', '판매처 표시 단가(원)', '부가세 포함 확인 단가(원)', '재고', '준비·발송 안내', '배송 안내', '배송비 안내', '제조사 조달 안내', '확인일', '추천', '모델 적용 상태', '상품 참고사항']];
+  for (const { name, spec, quantity, category, links } of parts) for (const link of links) {
+    const { store, kind, url, model, price, taxIncluded, tax, stock, prep, delivery, shipping, lead, checked, quote, recommended, suggestedModel, note } = link;
+    rows.push([name, spec, quantity, category, store, kind === 'catalog' ? quote ? '견적 문의' : '확인된 상품' : kind === 'direct' ? 'CSV 상품 링크' : '쇼핑몰 검색', url, model, price, taxIncluded ?? (tax === 'included' ? price : ''), stock, prep, delivery, shipping, lead, checked, recommended ? '추천 구매처' : '', suggestedModel ? '추천 모델 · 미적용' : '', note].map((value) => String(value ?? '')));
+  }
+  return csvRows(rows);
 }
