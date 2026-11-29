@@ -1,0 +1,6 @@
+{
+  "name": "texttostl",
+  "private": true,
+  "description": "Vercel 이 Node 버전을 읽는 파일. 화면 코드는 frontend/ 에 있다 (vercel.json).",
+  "engines": { "node": "22.x" }
+}
