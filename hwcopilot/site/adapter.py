@@ -1,0 +1,261 @@
+"""엔진 프로젝트 그래프 → formlab 화면의 설계 JSON.
+
+모양은 frontend/src/lib/design.ts 의 Design 타입과 같다 (title, summary, dimensions, difficulty, assumptions,
+parts, primitives, connections, steps, warnings). 화면이 모르는 필드 `engine` 에 상세 화면 주소와 파일을 더 싣는다.
+
+좌표: 엔진은 mm · Z 가 위, formlab(three.js)은 mm · Y 가 위. 엔진 (x, y, z) → 화면 (x, z, -y).
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..graph.store import ProjectGraph
+
+COLOR = {"구조": "#c9ccc6", "구동": "#a5aab0", "제어": "#3b7270", "센서": "#d9dedc", "전원": "#d8a86c", "기타": "#aebdcc"}
+PRINTED_COLOR = "#d6c7a1"          # 3D 출력 부품 (formlab 디자인 가이드의 '모래색 덮개')
+MAX_PRIMITIVES = 120
+MAX_CONNECTIONS = 40
+MAX_STEPS = 12
+MAX_WARNINGS = 6
+CAD_FORMATS = ("stl", "step", "3mf")
+
+
+def category(role: str) -> str:
+    role = role or ""
+    if role.startswith("sensor"):
+        return "센서"
+    if role in ("controller", "motor_driver", "esc"):
+        return "제어"
+    if role in ("drive_motor", "servo", "thruster", "bldc_motor", "actuator"):
+        return "구동"
+    if role.startswith("power"):
+        return "전원"
+    if role in ("chassis", "frame", "waterproof_enclosure", "enclosure"):
+        return "구조"
+    return "기타"
+
+
+def _nodes(g: ProjectGraph, t: str) -> list[dict[str, Any]]:
+    return sorted((n for n in g.nodes.values() if n.get("type") == t), key=lambda n: (n.get("order", 0), n["id"]))
+
+
+def _price(offer: dict[str, Any]) -> str:
+    p = offer.get("price_krw")
+    if isinstance(p, (list, tuple)) and len(p) == 2:
+        return f"{p[0]:,}~{p[1]:,}원 (추정)"
+    if isinstance(p, (int, float)):
+        return f"{p:,.0f}원 (추정)"
+    return ""
+
+
+def _r(v: float) -> float:
+    return round(float(v), 2)
+
+
+def _box(lo: list[float], hi: list[float], part_id: str, color: str) -> dict[str, Any]:
+    size = [max(hi[0] - lo[0], 0.5), max(hi[2] - lo[2], 0.5), max(hi[1] - lo[1], 0.5)]
+    pos = [(lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2, -(lo[1] + hi[1]) / 2]
+    return {"partId": part_id, "shape": "box", "size": [_r(x) for x in size], "position": [_r(x) for x in pos],
+            "color": color}
+
+
+def _cyl(c: dict[str, Any], off: list[float], part_id: str, color: str) -> dict[str, Any] | None:
+    if [abs(a) for a in c.get("axis", [0, 0, 1])] != [0, 0, 1]:
+        return None                      # 세로 원기둥(보스·스탠드오프)만 그린다
+    r, h = c["dia_mm"] / 2, c["h"]
+    x, y, z = c["pos"]                   # 아래 면 중심 (cad.py _k_open_box)
+    return {"partId": part_id, "shape": "cylinder", "size": [_r(r), _r(h), _r(r)],
+            "position": [_r(x + off[0]), _r(z + off[2] + h / 2), _r(-(y + off[1]))], "color": color}
+
+
+def _member(m: str) -> tuple[str, str]:
+    """'PRT-004#1.DO' -> ('PRT-004', 'DO #1'),  'PRT-001.3V3(OUT)' -> ('PRT-001', '3V3(OUT)')."""
+    ref, _, pin = m.partition(".")
+    base, _, unit = ref.partition("#")
+    return base, f"{pin} #{unit}" if unit else pin
+
+
+def _first_sentence(text: str, limit: int = 48) -> str:
+    s = re.split(r"(?<=[.!?다요])\s", (text or "").strip(), maxsplit=1)[0]
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def _parts(g: ProjectGraph, pid: str) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    parts: list[dict[str, Any]] = []
+    colors: dict[str, str] = {}
+    for n in _nodes(g, "PartInstance"):
+        offer = n.get("offer") or {}
+        sources = []
+        url = offer.get("url")
+        if isinstance(url, str) and url.startswith("https://"):
+            sources.append({"title": offer.get("seller") or "판매처", "url": url})
+        maker_mpn = " ".join(x for x in (n.get("maker"), n.get("mpn")) if x)
+        spec = " · ".join(x for x in (maker_mpn, _price(offer), "가격·재고는 구매 전에 확인해 주세요") if x)
+        cat = category(n.get("role", ""))
+        part = {"id": n["id"], "name": n.get("name") or n["id"], "quantity": int(n.get("qty") or 1),
+                "category": cat, "spec": spec, "query": maker_mpn or n.get("name") or ""}
+        if sources:
+            part["sources"] = sources
+        parts.append(part)
+        colors[n["id"]] = COLOR[cat]
+    for c in _nodes(g, "CustomPart"):
+        geo = c.get("geometry") or {}
+        dims = geo.get("bbox_mm")
+        files = [f for f in c.get("files") or [] if f.get("format") in CAD_FORMATS]
+        spec = " · ".join(x for x in (
+            "3D 출력 부품 (엔진 자동 설계)",
+            f"{dims[0]:g} × {dims[1]:g} × {dims[2]:g} mm" if dims else "",
+            f"{(c.get('material') or '').upper()} 약 {c['mass_g']:.0f} g" if c.get("mass_g") else "",
+            "" if files else "STL 은 서버에 build123d 가 있어야 만들어져요",
+        ) if x)
+        parts.append({"id": c["id"], "name": c.get("purpose") or c.get("template") or c["id"],
+                      "quantity": int(c.get("qty") or 1), "category": "구조", "spec": spec, "query": "",
+                      "sources": [{"title": f"{f['format'].upper()} 파일 받기 ({f['name']})",
+                                   "url": f"/api/p/{pid}/file/{f['sha256']}"} for f in files]})
+        colors[c["id"]] = PRINTED_COLOR
+    return parts, colors
+
+
+def _primitives(g: ProjectGraph, colors: dict[str, str]) -> tuple[list[dict[str, Any]], list[float] | None]:
+    prims: list[dict[str, Any]] = []
+    lo_all, hi_all = [1e9] * 3, [-1e9] * 3
+    for pl in _nodes(g, "Placement"):
+        pid_, box = pl.get("part"), pl.get("box")
+        if pid_ not in colors or not box:
+            continue
+        for i in range(3):
+            lo_all[i], hi_all[i] = min(lo_all[i], box[0][i]), max(hi_all[i], box[1][i])
+        node = g.nodes.get(pid_) or {}
+        geo = node.get("geometry") or {}
+        if node.get("type") == "CustomPart" and geo.get("bodies") and not any(pl.get("rot") or [0, 0, 0]):
+            off = pl.get("pos") or [0, 0, 0]
+            for b in geo["bodies"]:
+                prims.append(_box([b["min"][i] + off[i] for i in range(3)], [b["max"][i] + off[i] for i in range(3)],
+                                  pid_, colors[pid_]))
+            for c in geo.get("cyls") or []:
+                cyl = _cyl(c, off, pid_, colors[pid_])
+                if cyl:
+                    prims.append(cyl)
+        else:
+            prims.append(_box(box[0], box[1], pid_, colors[pid_]))
+    if prims:
+        return prims[:MAX_PRIMITIVES], [hi_all[i] - lo_all[i] for i in range(3)]
+    # 배치(E7)가 없으면 부품 외형을 X 축으로 늘어놓는다
+    x = 0.0
+    for n in _nodes(g, "PartInstance"):
+        env = (n.get("mech") or {}).get("envelope_mm")
+        if not env or n["id"] not in colors:
+            continue
+        w, d, h = env
+        prims.append(_box([x, -d / 2, 0], [x + w, d / 2, h], n["id"], colors[n["id"]]))
+        x += w + 10
+    return prims[:MAX_PRIMITIVES], None
+
+
+def _connections(g: ProjectGraph, ids: set[str]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for net in _nodes(g, "Net"):
+        cls = net.get("cls")
+        kind = "power" if cls == "power" else "ground" if cls == "ground" else "signal"
+        members = [_member(m) for m in net.get("members") or []]
+        members = [m for m in members if m[0] in ids]
+        if len(members) < 2:
+            continue
+        wire = net.get("wire") or {}
+        note = " · ".join(x for x in (
+            net.get("name"),
+            f"{wire.get('color', '')} {wire.get('gauge_awg', '')} AWG".strip() if wire.get("gauge_awg") else "",
+            f"{wire['length_mm']} mm" if wire.get("length_mm") else "",
+            f"최대 {net['i_a']} A" if net.get("i_a") else "",
+        ) if x)
+        hub = members[0]
+        for other in members[1:]:
+            out.append({"from": hub[0], "fromPin": hub[1], "to": other[0], "toPin": other[1], "kind": kind, "note": note})
+    return out[:MAX_CONNECTIONS]
+
+
+def _steps(g: ProjectGraph, pid: str) -> list[dict[str, str]]:
+    steps = _nodes(g, "Step")
+    out = []
+    for s in steps[:MAX_STEPS]:
+        detail = s.get("action") or ""
+        if s.get("expected"):
+            detail += f" 확인: {s['expected']}"
+        if s.get("warning"):
+            detail += f" 주의: {s['warning']}"
+        out.append({"title": _first_sentence(s.get("action") or s["id"]), "detail": detail.strip()})
+    if len(steps) > MAX_STEPS:
+        out.append({"title": f"나머지 {len(steps) - MAX_STEPS}단계",
+                    "detail": f"전체 {len(steps)}단계와 단계별 시험은 상세 화면(/p/{pid})에서 볼 수 있어요."})
+    return out
+
+
+def _warnings(g: ProjectGraph) -> list[str]:
+    seen: list[str] = []
+    for n in _nodes(g, "Issue"):
+        if n.get("severity") in ("error", "warning") and n.get("state", "open") == "open":
+            msg = (n.get("message") or "").strip()
+            if msg and msg not in seen:
+                seen.append(msg)
+    return seen[:MAX_WARNINGS] + [
+        "규칙 기반 엔진의 자동 설계예요. 가격·재고·치수는 구매·출력 전에 데이터시트와 판매처에서 확인해 주세요."]
+
+
+def _scene(g: ProjectGraph, prompt: str, parts: list[dict[str, Any]], colors: dict[str, str],
+           ai: bool) -> tuple[list[dict[str, Any]], list[float] | None]:
+    """알아볼 수 있는 3D 개념 모델 (concept.py). AI 가 되면 Claude 장면, 아니면 분야 규칙 장면."""
+    from .concept import ai_scene, extent, rule_scene
+    placed, _ = _primitives(g, colors)
+    roles = {i: (g.nodes.get(i) or {}).get("role", "") for i in colors}
+    envs = {}
+    for i in colors:
+        n = g.nodes.get(i) or {}
+        envs[i] = (n.get("mech") or {}).get("envelope_mm") or (n.get("geometry") or {}).get("bbox_mm")
+    prims, extra = rule_scene(parts, roles, envs, colors, placed)
+    if ai:
+        try:
+            got = ai_scene(prompt, parts, envs, log=g.ai_log)
+        except Exception:
+            got = None
+        if got:
+            prims, extra = got, []
+    parts.extend(extra)
+    if not prims:
+        return prims, None
+    lo = [min(p["position"][k] - extent(p)[k] for p in prims) for k in range(3)]
+    hi = [max(p["position"][k] + extent(p)[k] for p in prims) for k in range(3)]
+    # 화면 (X, Y 위, Z) → 표시 (가로 X, 세로 Z, 높이 Y)
+    return prims[:MAX_PRIMITIVES], [hi[0] - lo[0], hi[2] - lo[2], hi[1] - lo[1]]
+
+
+def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[str, Any]:
+    parts, colors = _parts(g, pid)
+    primitives, extent = _scene(g, prompt, parts, colors, ai)
+    reqs = _nodes(g, "Requirement")
+    blocks = _nodes(g, "FunctionBlock")
+    printed = [p for p in parts if p["id"].startswith("CUS-")]
+    bought = [p for p in parts if p["id"].startswith("PRT-")]
+    assumptions = [f"{r.get('text')} {r.get('target')} {r.get('unit') or ''}".strip() + " — 분야 기본값으로 정했어요. 바꿀 수 있어요."
+                   for r in reqs if r.get("origin") == "domain_default"][:4]
+    assumptions += [f"아직 정하지 않았어요: {q.get('text')}" for q in _nodes(g, "OpenQuestion")
+                    if q.get("state", "open") == "open"][:2]
+    summary = (f"규칙 기반 엔진이 요구사항 {len(reqs)}개, 기능 블록 {len(blocks)}개, 부품 {len(bought)}종"
+               + (f", 3D 출력 부품 {len(printed)}개(STL·STEP 포함)" if printed else "")
+               + f"을 정리했어요. 배선도·조립 단계·연구 문서 전체는 상세 화면(/p/{pid})에서 볼 수 있어요.")
+    n_parts = len(parts)
+    return {
+        "title": (prompt.split(",")[0].strip() or "새 설계")[:80],
+        "summary": summary,
+        "dimensions": (f"{extent[0]:.0f} × {extent[1]:.0f} × {extent[2]:.0f} mm (가로 × 세로 × 높이, 배치 기준)"
+                       if extent else "배치 정보 없음"),
+        "difficulty": "초급" if n_parts <= 6 else "중급" if n_parts <= 10 else "고급",
+        "assumptions": assumptions,
+        "parts": parts,
+        "primitives": primitives,
+        "connections": _connections(g, set(colors)),
+        "steps": _steps(g, pid),
+        "warnings": _warnings(g),
+        "engine": {"projectId": pid, "detailUrl": f"/p/{pid}",
+                   "files": [s for p in printed for s in p.get("sources", [])]},
+    }

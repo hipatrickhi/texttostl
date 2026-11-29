@@ -1,6 +1,13 @@
 {
   "id": "_common",
   "name": "공통",
+  "lead_time_note": "domestic_lead_days=2: 디바이스마트 평일 15시 전 결제 당일 출고 + 택배. overseas_lead_days=14: 해외 조달 품목 준비 영업일 5~10일 이상, 결제 후 취소·반품 불가 (조사 보고서, 디바이스마트 FAQ). 값은 근사치.",
+  "keyword_blocks": [
+    {"role": "vision", "name": "카메라 인식", "spec": {},
+     "when_keywords": ["카메라", "영상 인식", "이미지 인식", "물체 인식", "사물 인식", "인식해", "객체 탐지", "camera", "object detection", "vision"]},
+    {"role": "inductive_load", "name": "릴레이·솔레노이드·펌프", "spec": {},
+     "when_keywords": ["릴레이", "솔레노이드", "펌프", "relay", "solenoid", "pump", "전자석"]}
+  ],
   "questions": [
     {"key": "budget_krw", "text": "예산은 얼마인가요? (원)", "parse": "money"},
     {"key": "deadline", "text": "작동하는 시제품이 언제까지 필요한가요? (예: 2026-12-20)", "parse": "date"},
@@ -29,7 +36,13 @@
     {"id": "CMP-006", "if_any_role": ["servo"], "require_role": "servo_power",
      "why": "서보를 보드 5 V 핀에 물리면 기동 전류로 보드가 재부팅됩니다. 서보 전용 전원 레일이 필요합니다.",
      "block": {"role": "servo_power", "name": "서보 전원 (별도 레일)", "spec": {"out_v": 6.0}}},
-    {"id": "CMP-007", "if_any_role": ["sensor_distance", "sensor_line", "sensor_env", "sensor_temp", "sensor_pressure", "imu", "drive_motor", "servo", "esc"], "require_role": "controller",
+    {"id": "CMP-008", "if_any_role": ["inductive_load"], "require_role": "load_driver",
+     "why": "릴레이·솔레노이드·펌프 같은 유도성 부하는 GPIO로 직접 구동할 수 없고, 꺼질 때 역기전력을 흘려 보낼 환류 다이오드가 필요합니다 (조사 보고서 '유도성 부하의 드라이버와 환류 경로').",
+     "block": {"role": "load_driver", "name": "부하 드라이버 (MOSFET + 환류 다이오드)", "spec": {"flyback_diode": true}}},
+    {"id": "CMP-009", "if_any_role": ["vision"], "require_role": "vision_compute",
+     "why": "카메라 인식은 연산 성능에 따라 보드가 달라집니다. ESP32-S3에서는 YOLO류 검출이 프레임당 수 초~수십 초 걸립니다 (조사 보고서).",
+     "block": {"role": "vision_compute", "name": "인식용 연산 보드", "spec": {}}},
+    {"id": "CMP-007", "if_any_role": ["sensor_distance", "sensor_line", "sensor_env", "sensor_temp", "sensor_pressure", "imu", "drive_motor", "servo", "esc", "load_driver", "vision_compute", "leak_sensor"], "require_role": "controller",
      "why": "센서와 구동기를 읽고 제어할 제어 보드가 없습니다.",
      "block": {"role": "controller", "name": "제어 보드", "spec": {}}}
   ],
@@ -54,6 +67,11 @@
     {"from_role": "sensor_pressure", "to_role": "controller", "kind": "signal"},
     {"from_role": "imu", "to_role": "controller", "kind": "signal"},
     {"from_role": "controller", "to_role": "comms", "kind": "signal"},
+    {"from_role": "controller", "to_role": "load_driver", "kind": "signal"},
+    {"from_role": "load_driver", "to_role": "inductive_load", "kind": "power"},
+    {"from_role": "power_protection", "to_role": "load_driver", "kind": "power"},
+    {"from_role": "vision", "to_role": "vision_compute", "kind": "signal"},
+    {"from_role": "vision_compute", "to_role": "controller", "kind": "signal"},
     {"from_role": "controller", "to_role": "data_logger", "kind": "signal"}
   ]
 }

@@ -1,0 +1,56 @@
+{
+  "_comment": "E6 CAD 템플릿과 체결·재료 데이터. 숫자 출처는 '하드웨어 설계 사이트 엔진 도구 조사.md' 'Text-to-CAD와 제작 경로' 절. 출처가 없는 기본값(여유, 여백)은 설계 기본값이며 src 가 'default' 다.",
+  "fasteners": [
+    {"thread": "M1.6", "nominal": 1.6, "clearance": 1.8, "tap_drill": 1.25, "insert_hole": 2.4, "insert_len": 3.0, "nut_h": 1.3},
+    {"thread": "M2",   "nominal": 2.0, "clearance": 2.4, "tap_drill": 1.6,  "insert_hole": 3.2, "insert_len": 4.0, "nut_h": 1.6},
+    {"thread": "M2.5", "nominal": 2.5, "clearance": 2.9, "tap_drill": 2.05, "insert_hole": 3.6, "insert_len": 4.0, "nut_h": 2.0},
+    {"thread": "M3",   "nominal": 3.0, "clearance": 3.4, "tap_drill": 2.5,  "insert_hole": 3.9, "insert_len": 5.7, "nut_h": 2.4},
+    {"thread": "M4",   "nominal": 4.0, "clearance": 4.5, "tap_drill": 3.3,  "insert_hole": 5.6, "insert_len": 8.1, "nut_h": 3.2}
+  ],
+  "fastener_rule": "구매 부품 구멍 지름 이하인 가장 큰 미터 나사를 고른다 (Pico Ø2.1→M2, Uno Ø3.2→M3, TT Ø3.0→M3, 서보 Ø4.5→M4). default",
+  "insert_wall_min_mm": 1.6,
+  "insert_src": "M3 열 삽입 너트 구멍 약 3.85~3.9 mm, 둘레 벽 1.6 mm 이상 → 보스 지름 7~8 mm (DigiKey Maker.io, Markforged)",
+  "bolt_lengths_mm": [6, 8, 10, 12, 16, 20, 25, 30, 35, 40],
+  "materials": {
+    "pla":      {"name": "PLA",         "density_g_cm3": 1.24, "family": "plastic", "fill_ratio": 0.6, "note": "FDM 3벽+30% 채움 기준 질량 근사 (default)"},
+    "petg":     {"name": "PETG",        "density_g_cm3": 1.27, "family": "plastic", "fill_ratio": 0.6, "note": "FDM 3벽+30% 채움 기준 질량 근사 (default)"},
+    "acrylic":  {"name": "아크릴(PMMA)", "density_g_cm3": 1.19, "family": "plastic", "fill_ratio": 1.0, "sheet_mm": [2, 3, 5]},
+    "mdf":      {"name": "MDF",         "density_g_cm3": 0.75, "family": "wood",    "fill_ratio": 1.0, "sheet_mm": [3, 5]},
+    "al6061":   {"name": "알루미늄 6061", "density_g_cm3": 2.70, "family": "metal",   "fill_ratio": 1.0}
+  },
+  "templates": {
+    "base_plate": {
+      "kernel": "plate", "material": "acrylic", "purpose": "부품을 얹는 바닥 판",
+      "defaults": {"t": 3.0, "corner_r": 4.0, "margin": 6.0, "gap": 6.0, "max_width": 180.0, "min_size": 60.0}
+    },
+    "tray": {
+      "kernel": "plate", "material": "acrylic", "purpose": "하우징 안 전자부 트레이",
+      "defaults": {"t": 3.0, "corner_r": 3.0, "margin": 4.0, "gap": 4.0, "max_width": 66.0, "min_size": 40.0}
+    },
+    "sensor_bracket": {
+      "kernel": "l_bracket", "material": "pla", "purpose": "센서를 세워 고정하는 L 브래킷",
+      "defaults": {"t": 3.0, "base_len": 22.0, "edge": 4.0, "clear_below": 3.0, "base_bolt": "M3"}
+    },
+    "motor_mount": {
+      "kernel": "l_bracket", "material": "pla", "purpose": "판 아래에 모터를 매다는 L 브래킷",
+      "defaults": {"t": 4.0, "base_len": 18.0, "edge": 4.0, "gap": 1.0, "base_bolt": "M3"}
+    },
+    "caster_spacer": {
+      "kernel": "plate", "material": "pla", "purpose": "볼 캐스터 높이를 바퀴에 맞추는 스페이서",
+      "defaults": {"min_h": 1.5, "margin": 3.0, "corner_r": 2.0}
+    },
+    "enclosure": {
+      "kernel": "open_box", "material": "pla", "purpose": "보드·센서를 넣는 케이스",
+      "defaults": {"wall": 2.0, "floor": 2.0, "clear": 3.0, "standoff_h": 5.0, "top_clear": 5.0, "gap": 6.0,
+                   "cable_hole_mm": 10.0, "vent_slot": [16.0, 2.0], "vent_count": 5, "boss_thread": "M3"}
+    },
+    "enclosure_lid": {
+      "kernel": "plate", "material": "acrylic", "purpose": "케이스 뚜껑",
+      "defaults": {"t": 3.0, "corner_r": 3.0}
+    },
+    "link_bar": {
+      "kernel": "plate", "material": "pla", "purpose": "로봇팔 링크 (서보 혼 고정)",
+      "defaults": {"t": 4.0, "width": 16.0, "corner_r": 7.9, "horn_bolt": "M2", "horn_r": 7.0, "end_margin": 8.0}
+    }
+  }
+}

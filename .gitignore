@@ -16,6 +16,8 @@ dist/
 
 # 로컬 실행 결과
 project.json
+# 웹사이트 실행 데이터 (python -m hwcopilot.site / hwcopilot.web 의 HWCOPILOT_DATA_DIR 기본값)
+webdata/
 
 # Secrets
 .env

@@ -2,9 +2,9 @@
   "id": "ground_vehicle",
   "name": "주행 (차량·이동 로봇)",
   "keywords": ["자동차", "차량", "rc카", "로봇카", "라인트레이서", "라인 트레이서", "주행", "바퀴", "자율주행", "이동 로봇", "rover", "car", "wheel"],
-  "typical": {"min_cost_krw": 60000, "parts_lead_days": 4, "build_days": 10},
+  "typical": {"min_cost_krw": 60000, "domestic_lead_days": 2, "overseas_lead_days": 14, "build_days": 10},
   "requirements": [
-    {"metric": "speed", "text": "평지 최고 속도", "unit": "m/s", "default": 0.5, "tolerance": 0.1, "priority": "must", "verify_by": "test",
+    {"metric": "speed", "text": "평지 최고 속도", "unit": "m/s", "default": 0.3, "tolerance": 0.1, "priority": "must", "verify_by": "test",
      "limit_max": 2.0, "limit_reason": "학생용 DC 기어모터 차체에서 2 m/s 이상은 제동·안전 검증이 어렵습니다."},
     {"metric": "mass", "text": "전체 질량", "unit": "kg", "default": 1.2, "tolerance": 0.2, "priority": "should", "verify_by": "measure",
      "limit_max": 5.0, "limit_reason": "5 kg 이상은 소형 기어모터로 구동하기 어렵습니다."},

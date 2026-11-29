@@ -1,0 +1,18 @@
+{
+  "_about": "부품 → 헤더 → 라이브러리 → 고정 버전 표 (조사 보고서 '컴파일 관문' 절). 시험 템플릿이 쓰는 외부 라이브러리만 둔다. Wire·SPI·SoftwareSerial 은 보드 코어에 들어 있어 적지 않는다. 같은 입력이면 같은 빌드가 되도록 sketch.yaml 과 platformio.ini 에 이 버전을 그대로 적는다.",
+  "_source": "Claude 가 일반 지식으로 옮긴 값 (data_grade=estimate). 설치 전에 `arduino-cli lib search <이름>` 으로 버전이 있는지 확인할 것.",
+  "data_grade": "estimate",
+  "libraries": {
+    "VL53L0X": {"version": "1.3.1", "header": "VL53L0X.h", "author": "Pololu", "license": "MIT 계열 (Pololu)", "pio": "pololu/VL53L0X@1.3.1"},
+    "Servo": {"version": "1.2.2", "header": "Servo.h", "author": "Arduino", "license": "LGPL-2.1", "pio": "arduino-libraries/Servo@1.2.2"},
+    "ESP32Servo": {"version": "3.0.6", "header": "ESP32Servo.h", "author": "Kevin Harrington, John K. Bennett", "license": "LGPL-2.1", "pio": "madhephaestus/ESP32Servo@3.0.6"},
+    "OneWire": {"version": "2.3.8", "header": "OneWire.h", "author": "Paul Stoffregen", "license": "MIT 계열", "pio": "paulstoffregen/OneWire@2.3.8"},
+    "DallasTemperature": {"version": "3.11.0", "header": "DallasTemperature.h", "author": "Miles Burton", "license": "LGPL-2.1", "pio": "milesburton/DallasTemperature@3.11.0"},
+    "SD": {"version": "1.3.0", "header": "SD.h", "author": "Arduino, SparkFun", "license": "GPL-3.0 (라이브러리 자체; 학생 프로젝트 공개 시 문제 없음)", "pio": "arduino-libraries/SD@1.3.0"}
+  },
+  "core_bundled": {
+    "_about": "보드 코어에 같은 이름의 라이브러리가 들어 있어 따로 설치하지 않는 것 (설치하면 충돌할 수 있음).",
+    "cat:mcu/rpi_pico": ["Servo", "SD"],
+    "cat:mcu/esp32_devkitc": ["SD"]
+  }
+}

@@ -12,6 +12,7 @@ import importlib
 import re
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from ..graph.schema import owners_of
@@ -24,9 +25,9 @@ from .e13_verify import Gate
 ENGINE_MODULES: dict[str, tuple[str, str]] = {
     "E1": ("e1_requirements", "Claude(완료)"),
     "E2": ("e2_architecture", "Claude(완료)"),
-    "E3": ("e3_parts", "팀원 A"),
-    "E4": ("e4_catalog", "팀원 A"),
-    "E5": ("e5_wiring", "팀원 B"),
+    "E3": ("e3_parts", "Claude(완료)"),
+    "E4": ("e4_catalog", "Claude(완료)"),
+    "E5": ("e5_wiring", "Claude(완료)"),
     "E6": ("e6_cad", "본인"),
     "E7": ("e7_layout", "본인"),
     "E8": ("e8_manufacturing", "본인"),
@@ -60,9 +61,10 @@ def classify_intent(text: str, has_project: bool) -> str:
     t = text.strip().lower()
     if not has_project:
         return "new_project"
-    if re.search(r"(안 ?돼|안 ?됨|고장|오류|에러|타|연기|불꽃|error|broken|doesn.t work|재부팅)", t):
+    # "타"·"연기" 하나만 보면 "타입", "마감 연기(미룸)" 에도 걸린다. 탄 냄새·연기 남처럼 고장 표현일 때만.
+    if re.search(r"(안 ?돼|안 ?됨|고장|오류|에러|탔|타버|타는 ?냄새|연기가|연기 ?나|불꽃|error|broken|doesn.t work|재부팅)", t):
         return "report_issue"
-    if re.search(r"(바꿔|바꾸|변경|늘려|줄여|올려|낮춰|change|increase|decrease)", t):
+    if re.search(r"(바꿔|바꾸|변경|늘려|줄여|올려|낮춰|연기해|미뤄|늦춰|당겨|change|increase|decrease)", t):
         return "change_requirement"
     if t.endswith("?") or re.search(r"(왜|어떻게|뭐|무엇|how|why|what)", t):
         return "question"
@@ -110,7 +112,17 @@ class Orchestrator:
         return self.run()
 
     def answer(self, key: str, value: Any) -> list[RunResult]:
-        """열린 질문에 답하기. 답은 사용자 프로필(4계층)에 저장되고 E1 이 다시 돈다."""
+        """열린 질문에 답하기. 답은 사용자 프로필(4계층)에 저장되고 E1 이 다시 돈다.
+
+        답은 질문 형식(금액·날짜·숫자·예/아니요)에 맞게 바꿔 저장한다 ("15만원" -> 150000, "12월 20일" -> ISO 날짜).
+        읽을 수 없으면 저장하지 않고 질문을 열어 둔 채 needs_review 를 돌려준다.
+        """
+        from .e1_requirements import parse_answer
+        raw = value
+        try:
+            value = parse_answer(key, value, self._today())
+        except ValueError as e:
+            return [RunResult("E0", "needs_review", f"[{key}] 답 {raw!r} 을(를) 읽지 못했습니다: {e}. 질문은 열어 둡니다.")]
         self.graph.profile.setdefault("answers", {})[key] = value
         q = next((q for q in self.graph.by_type("OpenQuestion")
                   if q.get("key") == key and q.get("state") == "open"), None)
@@ -125,11 +137,18 @@ class Orchestrator:
 
     def change(self, node_id: str, **fields: Any) -> list[RunResult]:
         """사용자가 값을 직접 바꿈 -> 잠금(locked) 처리, 영향받는 뒤 단계만 다시 계산."""
+        if node_id not in self.graph.nodes:
+            return [RunResult("E0", "needs_review", f"없는 노드: {node_id}")]
         p = Patch(actor="user", base_rev=self.graph.rev, rationale=f"사용자 변경 {node_id}: {fields}")
         p.update(node_id, **fields)
+        node_type = self.graph.nodes[node_id]["type"]
         res = self.gate.submit(p)
         if not res.ok:
             return [RunResult("E0", "needs_review", res.errors_text(), issues=res.issues)]
+        # 바뀐 노드의 소유 엔진도 다시 확인한다 (예: 사용자가 부품을 바꾸면 E3 가 나머지 조합을 다시 맞춤)
+        for owner in owners_of(node_type):
+            if owner in self.registry and owner != "E1":
+                self.queue.append(Job(owner, Task("recheck"), f"{node_id} 변경"))
         self.enqueue_stale(f"{node_id} 변경")
         return self.run()
 
@@ -139,7 +158,7 @@ class Orchestrator:
         if intent == "new_project":
             return {"intent": intent, "results": self.start(text)}
         if intent == "answer":
-            q = next((q for q in self.graph.by_type("OpenQuestion") if q.get("state") == "open"), None)
+            q = self._question_for(text)
             if q:
                 return {"intent": intent, "results": self.answer(q["key"], text)}
         # 질문·고장 보고·요구 변경의 해석은 E9(제작 중 지원)/AI 설명 몫. 지금은 기록만 한다.
@@ -148,6 +167,28 @@ class Orchestrator:
                     "state": "open", "asked_by": "user"})
         self.gate.submit(p)
         return {"intent": intent, "results": []}
+
+    def _today(self) -> str:
+        return self.graph.profile.get("today") or date.today().isoformat()
+
+    def _question_for(self, text: str) -> dict[str, Any] | None:
+        """자유 문장이 어느 열린 질문의 답인지 고른다 (AI 없이).
+
+        형식이 정해진 질문(금액·날짜·숫자·예/아니요)은 문장이 그 형식으로 읽힐 때만 고른다.
+        그런 질문이 없으면 형식이 자유로운 첫 질문. 사용자가 남긴 메시지(user_*)는 답할 질문이 아니다.
+        """
+        from .e1_requirements import parse_answer, question_kind
+        open_qs = [q for q in self.graph.by_type("OpenQuestion")
+                   if q.get("state") == "open" and q.get("asked_by") != "user" and q.get("key")]
+        for q in open_qs:
+            if question_kind(q["key"]) == "text":
+                continue
+            try:
+                parse_answer(q["key"], text, self._today(), strict=True)
+                return q
+            except ValueError:
+                continue
+        return next((q for q in open_qs if question_kind(q["key"]) == "text"), None)
 
     # ------------------------------------------------------------ 작업 큐
     def enqueue_all(self, reason: str) -> None:
@@ -187,7 +228,18 @@ class Orchestrator:
         results: list[RunResult] = []
         done_this_round: set[tuple[str, str]] = set()
         n = 0
-        while self.queue and n < max_jobs:
+        while n < max_jobs:
+            if not self.queue:
+                # 앞 엔진이 고친 결과로 뒤 엔진 노드가 새로 stale 이 되었으면 그 엔진만 이어서 돌린다
+                if any(nd.get("status") == "stale" for nd in self.graph.nodes.values()):
+                    self.enqueue_stale("앞 단계 변경 전파", include_e1=False)
+                # 엔진이 읽는 입력(inputs)이 그 엔진의 마지막 실행 뒤에 바뀌었으면 다시 (예: E7 배치 → E5 전선 길이)
+                self._enqueue_changed_inputs()
+                pending = [(j.engine, j.task.kind + str(j.task.targets)) for j in self.queue]
+                if not pending or all(k in done_this_round for k in pending):  # 이미 돌린 것뿐이면 멈춤 (무한 반복 방지)
+                    self.queue.clear()
+                    break
+                continue
             job = self.queue.popleft()
             key = (job.engine, job.task.kind + str(job.task.targets))
             if key in done_this_round:
@@ -201,16 +253,33 @@ class Orchestrator:
                 continue
             r = cls(self.graph, self.llm).run(job.task)
             results.append(r)
+            self.graph.profile.setdefault("last_run_rev", {})[job.engine] = self.graph.rev
+            # 다음 CLI 실행(새 Orchestrator)에서도 단계 상태를 보여 주도록 마지막 결과를 그래프에 남긴다
+            self.graph.profile.setdefault("last_status", {})[job.engine] = r.status
             self._dispatch_change_requests()
         self.log.extend(results)
         return results
 
+    def _enqueue_changed_inputs(self) -> None:
+        last = self.graph.profile.get("last_run_rev", {})
+        order = [e for _s, _l, es in STAGES for e in es] + ALWAYS_AFTER
+        for code in dict.fromkeys(order):
+            cls = self.registry.get(code)
+            types = getattr(cls, "inputs", ()) if cls else ()
+            if not types or code not in last:
+                continue
+            newest = max((n.get("rev_updated", 0) for n in self.graph.nodes.values()
+                          if n["type"] in types and n.get("owner") != code), default=0)
+            if newest > last[code]:
+                self.queue.append(Job(code, Task("inputs_changed"), "입력 변경"))
+
     # ------------------------------------------------------------ 상태
     def status(self) -> dict[str, Any]:
         g = self.graph
-        last: dict[str, RunResult] = {}
+        # 이번 실행 기록이 우선, 없으면 저장된 그래프의 마지막 결과 (CLI 는 명령마다 새 Orchestrator)
+        last: dict[str, str] = dict(g.profile.get("last_status", {}))
         for r in self.log:
-            last[r.engine] = r
+            last[r.engine] = r.status
         stages = []
         for sid, label, engines in STAGES:
             states = []
@@ -218,7 +287,7 @@ class Orchestrator:
                 if e in self.missing:
                     states.append("미구현")
                 elif e in last:
-                    states.append({"ok": "완료", "needs_review": "확인 필요", "skipped": "대기"}[last[e].status])
+                    states.append({"ok": "완료", "needs_review": "확인 필요", "skipped": "대기"}.get(last[e], "대기"))
                 else:
                     states.append("대기")
             stages.append({"stage": sid, "label": label, "engines": engines, "states": states})
@@ -230,7 +299,40 @@ class Orchestrator:
             "stale": sorted(nid for nid, n in g.nodes.items() if n.get("status") == "stale"),
             "infeasible": [{"id": r["id"], "text": r["text"], "shrink": r.get("shrink")}
                            for r in g.by_type("Requirement") if r.get("feasible") is False],
+            "bom": self.bom(),
+            "safety": self._safety(),
+            "checklist": self._checklist(),
         }
+
+    def _checklist(self) -> list[dict[str, Any]] | None:
+        try:
+            from ..services import docs
+        except ImportError:
+            return None
+        return docs.checklist(self.graph)
+
+    def _safety(self) -> dict[str, Any] | None:
+        try:
+            from ..services import safety
+        except ImportError:
+            return None
+        return safety.summary(self.graph)
+
+    def bom(self) -> dict[str, Any]:
+        """부품표 요약. 가격은 견적이 아니라 추정 범위. 제휴 링크가 있으면 고지 의무 표시."""
+        rows, lo, hi, affiliate = [], 0, 0, False
+        for p in sorted(self.graph.by_type("PartInstance"), key=lambda x: x["id"]):
+            o = p.get("offer") or {}
+            pr = o.get("price_krw", [0, 0])
+            rows.append({"id": p["id"], "name": p["name"], "qty": p["qty"], "price_krw": [pr[0] * p["qty"], pr[1] * p["qty"]],
+                         "domestic": o.get("domestic"), "lead_days": o.get("lead_days"), "verified": p.get("verified")})
+            lo += pr[0] * p["qty"]
+            hi += pr[1] * p["qty"]
+            affiliate |= bool(o.get("affiliate"))
+        review = [s["block"] for s in self.graph.by_type("PartSpec") if s.get("unverified")]
+        make = [s["block"] for s in self.graph.by_type("PartSpec") if s.get("make")]
+        return {"rows": rows, "total_krw": [lo, hi], "needs_review": review, "make": make,
+                "affiliate_disclosure": "이 목록에는 제휴 링크가 있어 구매 시 수수료를 받습니다." if affiliate else None}
 
 
 ENGINE = None  # E0 는 다른 엔진처럼 큐에서 호출되지 않는다

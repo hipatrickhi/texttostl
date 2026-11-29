@@ -1,0 +1,79 @@
+{
+  "_about": "E10 펌웨어용 보드 정보: 빌드 도구 식별자(arduino-cli FQBN, PlatformIO 보드), 고정 플랫폼 버전, 핀 이름 → 코드 핀 번호 규칙, 버스 초기화 코드 조각. 핀 기능(어느 핀이 PWM·I2C 인지)은 E5 의 data/boards/ 가 정본이고 여기서는 코드로 옮기는 법만 둔다.",
+  "_source": "Claude 가 일반 지식으로 옮긴 값 (data_grade=estimate). 버전은 2024~2025년에 나온 안정판으로 고정했다. 실제 빌드 전에 `arduino-cli core search <플랫폼>` 으로 설치 가능한지 확인할 것.",
+  "data_grade": "estimate",
+  "boards": {
+    "cat:mcu/arduino_uno_r3": {
+      "key": "uno",
+      "fqbn": "arduino:avr:uno",
+      "platform": {"id": "arduino:avr", "version": "1.8.6", "index_url": null},
+      "pio": {"platform": "atmelavr", "board": "uno", "framework": "arduino", "extra": []},
+      "baud": 115200,
+      "adc_max": 1023,
+      "pin_token": [["^D(\\d+)$", "\\1"], ["^A(\\d+)$", "A\\1"]],
+      "servo_include": "#include <Servo.h>",
+      "servo_libs": ["Servo"],
+      "i2c": {"default_bus": "Wire", "begin": "{bus}.begin();", "buses": {}},
+      "uart": {
+        "software": true,
+        "decl": "#include <SoftwareSerial.h>\nSoftwareSerial DEV({rx}, {tx});  // Uno 는 하드웨어 UART 가 USB 용이라 소프트웨어 시리얼",
+        "begin": "DEV.begin({baud});",
+        "buses": {}
+      },
+      "spi": {"default_bus": "SPI", "begin": "{bus}.begin();", "buses": {}},
+      "note": "D0·D1 은 USB 시리얼과 겹친다. 업로드할 때 그 핀의 전선을 잠시 뺀다."
+    },
+    "cat:mcu/esp32_devkitc": {
+      "key": "esp32",
+      "fqbn": "esp32:esp32:esp32",
+      "platform": {"id": "esp32:esp32", "version": "3.0.7",
+                   "index_url": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+      "pio": {"platform": "espressif32", "board": "esp32dev", "framework": "arduino",
+              "extra": ["; 공식 espressif32 플랫폼은 Arduino 코어 2.x 에 머물러 있다 (조사 보고서). 3.x 가 필요하면 pioarduino 포크를 쓴다."]},
+      "baud": 115200,
+      "adc_max": 4095,
+      "pin_token": [["^GPIO(\\d+)$", "\\1"]],
+      "servo_include": "#include <ESP32Servo.h>",
+      "servo_libs": ["ESP32Servo"],
+      "i2c": {"default_bus": "Wire", "begin": "{bus}.begin({sda}, {scl});", "buses": {}},
+      "uart": {
+        "software": false,
+        "decl": "#define DEV Serial2",
+        "begin": "DEV.begin({baud}, SERIAL_8N1, {rx}, {tx});",
+        "buses": {}
+      },
+      "spi": {"default_bus": "SPI", "begin": "{bus}.begin({sck}, {miso}, {mosi}, {cs});", "buses": {}},
+      "note": "스트래핑 핀(GPIO0·2·12·15)에 부품이 걸려 있으면 업로드가 안 될 수 있다. 업로드 때 BOOT 버튼을 누른다."
+    },
+    "cat:mcu/rpi_pico": {
+      "key": "pico",
+      "fqbn": "rp2040:rp2040:rpipico",
+      "platform": {"id": "rp2040:rp2040", "version": "4.2.0",
+                   "index_url": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"},
+      "pio": {"platform": "https://github.com/maxgerhardt/platform-raspberrypi.git", "board": "pico", "framework": "arduino",
+              "extra": ["board_build.core = earlephilhower"]},
+      "baud": 115200,
+      "adc_max": 1023,
+      "pin_token": [["^GP(\\d+)$", "\\1"]],
+      "servo_include": "#include <Servo.h>",
+      "servo_libs": [],
+      "i2c": {
+        "default_bus": "Wire",
+        "begin": "{bus}.setSDA({sda});\n  {bus}.setSCL({scl});\n  {bus}.begin();",
+        "buses": {"Wire": {"sda": [0, 4, 8, 12, 16, 20]}, "Wire1": {"sda": [2, 6, 10, 14, 18, 26]}}
+      },
+      "uart": {
+        "software": false,
+        "decl": "#define DEV {bus}",
+        "begin": "DEV.setTX({tx});\n  DEV.setRX({rx});\n  DEV.begin({baud});",
+        "buses": {"Serial1": {"tx": [0, 12, 16, 28]}, "Serial2": {"tx": [4, 8, 20, 24]}}
+      },
+      "spi": {
+        "default_bus": "SPI",
+        "begin": "{bus}.setSCK({sck});\n  {bus}.setTX({mosi});\n  {bus}.setRX({miso});\n  {bus}.begin();",
+        "buses": {"SPI": {"sck": [2, 6, 18, 22]}, "SPI1": {"sck": [10, 14, 26]}}
+      },
+      "note": "처음 올릴 때는 BOOTSEL 버튼을 누른 채 USB 를 꽂는다. Pico 는 직렬 창을 열어도 리셋되지 않으므로 결과 줄을 몇 초마다 다시 찍는다."
+    }
+  }
+}

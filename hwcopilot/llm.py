@@ -5,15 +5,53 @@
 - 출력은 JSON 스키마로 고정(structured outputs)하고, 받은 값은 "제안"일 뿐이다.
   반영 여부는 검증 관문(E13)이 정한다.
 - 모든 호출은 graph.ai_log 에 남는다 (E12 AI 사용 내역서의 원천).
+
+켜는 법 (API 키는 코드나 git 에 넣지 않는다):
+  1) pip install anthropic          (pyproject 의 ai 추가 의존성)
+  2) 프로젝트 맨 위 폴더의 .env 파일(.gitignore 에 들어 있음)에
+         ANTHROPIC_API_KEY=sk-ant-...
+         HWCOPILOT_USE_AI=1
+     를 적거나, 같은 이름의 환경변수를 설정한다. 이미 있는 환경변수가 .env 보다 우선한다.
+  3) python -m hwcopilot.llm          (설정 확인)   /   python -m hwcopilot.llm --ping   (실제로 한 번 호출)
 """
 from __future__ import annotations
 
 import json
 import os
+import sys
 import time
+from pathlib import Path
 from typing import Any
 
-MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-5"
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+_ENV_PREFIXES = ("ANTHROPIC_", "HWCOPILOT_")
+
+
+def load_env_file(path: Path = ENV_FILE) -> list[str]:
+    """.env 의 ANTHROPIC_*·HWCOPILOT_* 값을 환경변수로 읽는다 (이미 설정된 값은 덮지 않음). 읽은 이름 목록."""
+    if not path.is_file():
+        return []
+    loaded = []
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip().removeprefix("export ").strip(), value.strip().strip('"').strip("'")
+        if key.startswith(_ENV_PREFIXES) and value and key not in os.environ:
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
+
+load_env_file()
+
+# Claude 를 직접 쓰지 않고 게이트웨이(중계 서비스)를 거칠 때: ANTHROPIC_BASE_URL = 게이트웨이 주소,
+# 키는 ANTHROPIC_API_KEY(x-api-key 헤더) 또는 ANTHROPIC_AUTH_TOKEN(Bearer 헤더). 게이트웨이가 모델 이름을
+# 다르게 부르면 HWCOPILOT_AI_MODEL 로 바꾼다. SDK 가 ANTHROPIC_BASE_URL 을 스스로 읽는다.
+MODEL = os.environ.get("HWCOPILOT_AI_MODEL") or DEFAULT_MODEL
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class LLM:
@@ -22,15 +60,49 @@ class LLM:
             enabled = os.environ.get("HWCOPILOT_USE_AI") == "1"
         self.enabled = enabled
         self._client = None
+        self.reason = "" if enabled else "AI 꺼짐 (HWCOPILOT_USE_AI=1 이 아님)"
         if self.enabled:
             try:
-                import anthropic  # noqa: F401
+                import anthropic
+            except ImportError:
+                self.enabled, self.reason = False, "anthropic 패키지가 없음 (pip install anthropic)"
+                return
+            key = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN") or ""
+            if not (key or os.environ.get("ANTHROPIC_PROFILE") or _has_cli_profile()):
+                self.enabled, self.reason = False, "API 키가 없음 (.env 또는 환경변수 ANTHROPIC_API_KEY)"
+                return
+            if key and not key.startswith("sk-ant-") and not os.environ.get("ANTHROPIC_BASE_URL"):
+                # Anthropic 키가 아닌데 주소가 기본값이면 키를 엉뚱한 서버(api.anthropic.com)로 보내게 된다
+                self.enabled, self.reason = False, ("Anthropic 키(sk-ant-)가 아님 — 게이트웨이 주소 ANTHROPIC_BASE_URL 이 "
+                                                    "필요합니다 (키를 보내지 않았습니다)")
+                return
+            try:
                 self._client = anthropic.Anthropic()
-            except Exception:  # 패키지 없음/인증 없음 -> 규칙 기반으로
-                self.enabled = False
+            except Exception as e:  # noqa: BLE001 - 인증 설정이 깨졌으면 규칙 기반으로
+                self.enabled, self.reason = False, f"클라이언트를 만들지 못함: {e}"
+        # 서버 측 거절 대체(fallbacks)는 Claude API 기능이라 게이트웨이가 모르면 400 → 한 번 빼고 다시 보낸다
+        self._server_fallback = True
 
     def available(self) -> bool:
         return self.enabled and self._client is not None
+
+    def status(self) -> str:
+        via = os.environ.get("ANTHROPIC_BASE_URL")
+        return (f"켜짐 (모델 {MODEL}" + (f", 게이트웨이 {via}" if via else "") + ")") if self.available() else self.reason
+
+    def _create(self, **params: Any) -> Any:
+        """beta.messages.create. 게이트웨이가 fallbacks·beta 를 거부(400)하면 그것만 빼고 한 번 더 보낸다(400 은 과금 안 됨)."""
+        import anthropic
+        if self._server_fallback:
+            try:
+                return self._client.beta.messages.create(  # type: ignore[union-attr]
+                    betas=[FALLBACK_BETA], fallbacks="default", **params)
+            except anthropic.BadRequestError as e:
+                if not os.environ.get("ANTHROPIC_BASE_URL"):
+                    raise                          # Claude API 직접 연결이면 진짜 요청 오류
+                self._server_fallback = False
+                self.fallback_note = f"게이트웨이가 서버 측 대체(fallbacks)를 받지 않음: {e.message}"[:300]
+        return self._client.beta.messages.create(**params)  # type: ignore[union-attr]
 
     def json(self, *, system: str, prompt: str, schema: dict[str, Any], engine: str,
              log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
@@ -42,11 +114,9 @@ class LLM:
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                  "system": system, "prompt": prompt}
         try:
-            resp = self._client.beta.messages.create(  # type: ignore[union-attr]
+            resp = self._create(
                 model=MODEL,
                 max_tokens=16000,
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
                 output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
@@ -59,9 +129,14 @@ class LLM:
             entry["error"] = f"connection: {e}"
             _append(log, entry)
             return None
+        except anthropic.AnthropicError as e:  # 인증 정보를 못 찾음 등 — 엔진은 규칙 기반으로 계속
+            entry["error"] = f"client: {e}"
+            _append(log, entry)
+            return None
 
         entry["request_id"] = getattr(resp, "_request_id", None)
         entry["stop_reason"] = resp.stop_reason
+        _served_by(entry, resp)
         if resp.stop_reason == "refusal":
             _append(log, entry)
             return None
@@ -73,7 +148,139 @@ class LLM:
         except json.JSONDecodeError:
             return None
 
+    def cite(self, *, pdf_bytes: bytes, prompt: str, engine: str,
+             log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
+        """PDF 를 인용 기능을 켜고 읽힌다. {"text", "citations": [{"cited_text", "page"}]} 또는 None.
+        인용은 구조화 출력과 같은 요청에 쓸 수 없으므로 여기서는 output_config.format 을 쓰지 않는다."""
+        if not self.available():
+            return None
+        import base64
+
+        import anthropic
+
+        entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                 "prompt": prompt, "document": f"PDF {len(pdf_bytes)} bytes", "citations": True}
+        try:
+            resp = self._create(
+                model=MODEL,
+                max_tokens=16000,
+                output_config={"effort": effort},
+                messages=[{"role": "user", "content": [
+                    {"type": "document", "citations": {"enabled": True},
+                     "source": {"type": "base64", "media_type": "application/pdf",
+                                "data": base64.standard_b64encode(pdf_bytes).decode("ascii")}},
+                    {"type": "text", "text": prompt},
+                ]}],
+            )
+        except anthropic.AnthropicError as e:   # API 오류·연결 오류·인증 정보 없음
+            entry["error"] = str(e)
+            _append(log, entry)
+            return None
+        entry["request_id"] = getattr(resp, "_request_id", None)
+        entry["stop_reason"] = resp.stop_reason
+        _served_by(entry, resp)
+        if resp.stop_reason == "refusal":
+            _append(log, entry)
+            return None
+        text_parts, cites = [], []
+        for b in resp.content:
+            if b.type != "text":
+                continue
+            text_parts.append(b.text)
+            for c in getattr(b, "citations", None) or []:
+                if getattr(c, "type", "") == "page_location":
+                    cites.append({"cited_text": c.cited_text, "page": c.start_page_number})
+        entry["response"] = "".join(text_parts)
+        entry["n_citations"] = len(cites)
+        _append(log, entry)
+        return {"text": "".join(text_parts), "citations": cites}
+
 
 def _append(log: list[dict[str, Any]] | None, entry: dict[str, Any]) -> None:
     if log is not None:
         log.append(entry)
+
+
+def _served_by(entry: dict[str, Any], resp: Any) -> None:
+    """거절 시 다른 모델이 대신 답했으면(server-side fallback) 실제로 답한 모델을 기록한다 (AI 사용 내역서용)."""
+    served = getattr(resp, "model", None)
+    if served and served != MODEL:
+        entry["served_by"] = served
+
+
+def _has_cli_profile() -> bool:
+    """`ant auth login` 으로 만든 인증 프로필이 있는가 (SDK 가 자동으로 읽는다)."""
+    home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "anthropic"
+    return home.is_dir() and any(home.iterdir())
+
+
+def write_env_values(values: dict[str, str], path: Path = ENV_FILE) -> None:
+    """.env 의 해당 줄만 바꾸고(없으면 덧붙임) 나머지 줄·주석은 그대로 둔다."""
+    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+    left = dict(values)
+    for i, raw in enumerate(lines):
+        key = raw.split("=", 1)[0].strip().removeprefix("export ").strip()
+        if "=" in raw and not raw.lstrip().startswith("#") and key in left:
+            lines[i] = f"{key}={left.pop(key)}"
+    lines += [f"{k}={v}" for k, v in left.items()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _set_key() -> int:
+    """키를 화면에 보이지 않게 입력받아 .env 에 저장한다 (채팅·명령 기록에 남지 않게)."""
+    import getpass
+    try:
+        key = getpass.getpass("Anthropic API 키를 붙여 넣고 Enter (입력해도 화면에 보이지 않습니다): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print("\n입력이 취소되었습니다. 일반 터미널(VS Code 터미널, PowerShell)에서 다시 실행하세요.")
+        return 1
+    if not key.startswith("sk-ant-") or len(key) < 40 or any(c.isspace() for c in key):
+        print("키 형식이 아닙니다 (sk-ant- 로 시작하고 공백이 없어야 함). 저장하지 않았습니다.")
+        return 1
+    write_env_values({"ANTHROPIC_API_KEY": key, "HWCOPILOT_USE_AI": "1"})
+    os.environ["ANTHROPIC_API_KEY"] = key
+    os.environ.setdefault("HWCOPILOT_USE_AI", "1")
+    print(f"저장했습니다: {ENV_FILE} (git 에 올라가지 않는 파일)")
+    return 0
+
+
+def _main(argv: list[str]) -> int:
+    """python -m hwcopilot.llm [--set-key] [--ping] — AI 연결 상태 확인.
+    --set-key 는 키를 숨김 입력으로 받아 .env 에 저장하고, --ping 은 실제로 아주 짧은 요청을 한 번 보낸다(과금됨)."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if "--set-key" in argv:
+        code = _set_key()
+        if code:
+            return code
+    llm = LLM()
+    print(f"모델: {MODEL}")
+    print(f".env: {ENV_FILE} ({'있음' if ENV_FILE.is_file() else '없음'})")
+    print(f"HWCOPILOT_USE_AI: {os.environ.get('HWCOPILOT_USE_AI', '(없음)')}")
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        v = os.environ.get(name, "")
+        if v or name == "ANTHROPIC_API_KEY":
+            print(f"{name}: {'설정됨 (' + v[:5] + '…, ' + str(len(v)) + '자)' if v else '(없음)'}")
+    print(f"ANTHROPIC_BASE_URL: {os.environ.get('ANTHROPIC_BASE_URL') or '(기본: api.anthropic.com)'}")
+    print(f"상태: {llm.status()}")
+    if "--ping" not in argv:
+        return 0 if llm.available() else 1
+    if not llm.available():
+        return 1
+    log: list[dict[str, Any]] = []
+    out = llm.json(system="연결 확인용이다. 요청대로 짧게 답한다.", prompt='{"ok": true} 를 그대로 돌려줘.',
+                   schema={"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"],
+                           "additionalProperties": False},
+                   engine="ping", log=log, effort="low")
+    e = log[-1] if log else {}
+    if out and out.get("ok") is True:
+        print(f"호출 성공: request_id={e.get('request_id')}" + (f", 응답 모델 {e['served_by']}" if e.get("served_by") else ""))
+        print("서버 측 거절 대체(fallbacks): " + ("사용" if llm._server_fallback else
+                                              f"끔 — {getattr(llm, 'fallback_note', '')}"))
+        return 0
+    print(f"호출 실패: {e.get('error') or e.get('stop_reason') or '응답을 읽지 못함'}")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main(sys.argv[1:]))

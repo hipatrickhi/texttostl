@@ -1,0 +1,65 @@
+{
+  "_about": "E12 연구 문서화 데이터. 보고서 골격(제목·도움 질문만), 체크리스트, 엔진 이름, AI 사용 규정 메모. 설계서: 문서화 엔진은 골격과 체크리스트만 제공하고 초록·결론·논문 본문은 쓰지 않는다 (ISEF 생성형 AI 규정).",
+  "engines": {
+    "user": "학생(사용자)", "E0": "오케스트레이터", "E1": "요구사항", "E2": "시스템 구성", "E3": "부품 추천",
+    "E4": "카탈로그·구매", "E5": "배선", "E6": "Text-to-CAD", "E7": "배치·물리 검사", "E8": "제작 경로",
+    "E9": "조립 지침", "E10": "펌웨어", "E11": "한계·오차 분석", "E12": "연구 문서화", "E13": "검증·출처", "E14": "안전·규정"
+  },
+  "ai_elements": {
+    "E0": "의도 분류·결과 설명", "E1": "질문 생성·요구사항 초안", "E2": "기능 블록 분해 제안", "E3": "부품 절충 설명",
+    "E4": "데이터시트 사양 추출", "E5": "모호한 연결 해석·오류 설명", "E6": "CAD 코드 작성", "E7": "배치 전략 제안",
+    "E8": "판정 근거 설명", "E9": "단계 문장·사진 판독", "E10": "시험 코드 작성", "E11": "불확도 설명문",
+    "E14": "위험 요소 식별 보조"
+  },
+  "report_skeleton": {
+    "title": "연구 보고서 골격",
+    "note": "이 골격은 제목과 도움 질문만 줍니다. 모든 문장은 학생이 직접 씁니다. 표는 설계 그래프의 사실(요구사항·부품·측정값)을 옮긴 것이고, 해석은 학생 몫입니다.",
+    "sections": [
+      {"id": "motivation", "title": "1. 연구 동기와 연구 질문", "write": "student",
+       "prompts": ["어떤 문제를 보고 이 연구를 시작했나요?", "연구 질문을 한 문장으로 쓰면?", "무엇을 재서 그 질문에 답할 건가요?"]},
+      {"id": "background", "title": "2. 이론적 배경과 선행 사례", "write": "student",
+       "prompts": ["이 장치의 동작 원리는?", "비슷한 장치·연구는 무엇이 있고, 내 연구는 무엇이 다른가요? (참고문헌은 직접 찾아 확인)"]},
+      {"id": "design", "title": "3. 설계", "write": "student", "tables": ["requirements", "blocks", "bom"],
+       "prompts": ["요구사항 수치는 왜 그렇게 정했나요?", "부품 선택에서 무엇과 무엇을 맞바꿨나요?"]},
+      {"id": "method", "title": "4. 실험 방법", "write": "student", "tables": ["test_plan"],
+       "prompts": ["어떤 조건에서 몇 번 쟀나요? 왜 그 횟수인가요?", "변인 통제는 어떻게 했나요?", "측정 도구와 보정 방법은?"]},
+      {"id": "results", "title": "5. 결과", "write": "student", "tables": ["test_results"],
+       "prompts": ["표와 그래프로 무엇을 보여 줄 건가요?", "예상과 다른 결과가 있었나요?"]},
+      {"id": "error", "title": "6. 오차 분석", "write": "student", "tables": ["uncertainty"],
+       "prompts": ["가장 큰 오차 원인은?", "조건 사이 차이가 불확도보다 큰가요?"]},
+      {"id": "conclusion", "title": "7. 결론", "write": "student_only",
+       "prompts": ["연구 질문에 대한 답은? (이 사이트는 결론을 쓰지 않습니다)"]},
+      {"id": "future", "title": "8. 한계와 향후 과제", "write": "student_only",
+       "prompts": ["무엇이 부족했고, 다시 한다면 무엇을 바꿀 건가요? (계산된 측정 한계는 부록 참고)"]},
+      {"id": "references", "title": "9. 참고문헌", "write": "student_only",
+       "prompts": ["직접 읽은 자료만 직접 인용 형식에 맞춰 적으세요 (AI 로 참고문헌을 만들지 않기)"]}
+    ],
+    "appendices": ["limitations", "ai_usage_summary", "decisions"]
+  },
+  "checklist": [
+    {"id": "pages", "text": "논문 분량 확인 (KSEF 국내분야: 10쪽 이내, 공고 원문 재확인)", "auto": null},
+    {"id": "repro", "text": "재현 패키지(부품표·배선표·3D 파일·코드)를 함께 낼 준비", "auto": "repro_ready"},
+    {"id": "multi_condition", "text": "시제품을 여러 조건에서 사전 시험 (요구사항마다 조건 2개 이상)", "auto": "multi_condition"},
+    {"id": "repetitions", "text": "조건마다 충분히 반복 측정", "auto": "repetitions"},
+    {"id": "uncertainty", "text": "측정 불확도로 요구사항을 판정할 수 있음", "auto": "can_verify"},
+    {"id": "safety", "text": "안전 확인(보호자·지도교사) 완료, 차단 항목 없음", "auto": "safety"},
+    {"id": "ai_disclosure", "text": "AI 사용 내역서(도구·사용 요소·프롬프트 기록) 첨부", "auto": "ai_disclosure"},
+    {"id": "independence", "text": "주요 설계 결정을 학생이 직접 확인·변경한 기록이 있음", "auto": "independence"},
+    {"id": "understanding", "text": "이해 확인 질문에 자기 말로 답할 수 있음", "auto": null},
+    {"id": "student_writing", "text": "초록·결론·포스터·참고문헌을 학생이 직접 작성", "auto": null}
+  ],
+  "ai_rules": [
+    {"text": "생성형 AI 를 썼다면 어떤 도구를 어느 요소에 썼는지와 프롬프트·응답 기록(또는 요약)을 공개해야 합니다.",
+     "source": "ISEF Rules for All Projects 2026–2027", "url": "https://www.societyforscience.org/isef/international-rules/rules-for-all-projects/"},
+    {"text": "연구 계획서·초록·포스터 작성과 참고문헌 생성에는 생성형 AI 를 쓸 수 없습니다.",
+     "source": "ISEF Rules for All Projects 2026–2027", "url": "https://www.societyforscience.org/isef/international-rules/rules-for-all-projects/"},
+    {"text": "AI 가 쓴 초기 코드는 어느 부분이 AI 생성인지 밝히고 프롬프트 기록이 있을 때 허용됩니다.",
+     "source": "ISEF Generative AI Use Table", "url": "https://sspcdn.blob.core.windows.net/files/Documents/SEP/ISEF/2026/Rules/Generative-AI-Use-Table.pdf"}
+  ],
+  "ai_rules_note": "규정 문구는 조사 보고서 기준 요약입니다. 제출 전에 대회 주최 측 원문과 대조하세요. 국내 대회(KSEF 등) 규정은 따로 확인하세요.",
+  "redact": [
+    {"name": "email", "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "replace": "[이메일]"},
+    {"name": "phone", "pattern": "01[016789][- .]?\\d{3,4}[- .]?\\d{4}", "replace": "[전화번호]"},
+    {"name": "rrn", "pattern": "\\d{6}-[1-4]\\d{6}", "replace": "[주민번호]"}
+  ]
+}

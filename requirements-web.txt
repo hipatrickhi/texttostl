@@ -1,0 +1,6 @@
+# 웹사이트 실행에 필요한 패키지 (Dockerfile 과 로컬 실행에서 씀). 이 버전들로 시험했다 (2026-11-29).
+starlette>=0.40,<2
+uvicorn[standard]>=0.30
+pint>=0.24
+# AI(Claude) 를 켜려면 필요 (HWCOPILOT_USE_AI=1, ANTHROPIC_API_KEY). 꺼 두면 쓰지 않는다.
+anthropic>=0.40

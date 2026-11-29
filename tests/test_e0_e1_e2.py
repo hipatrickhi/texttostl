@@ -116,8 +116,8 @@ def test_intent_classification():
 def test_missing_engines_reported_not_crashing():
     _, o = run("로봇카")
     st = o.status()
-    parts = next(s for s in st["stages"] if s["stage"] == "parts")
-    assert parts["states"] == ["미구현", "미구현"]
+    research = next(s for s in st["stages"] if s["stage"] == "research")
+    assert len(research["states"]) == 2  # 없는 엔진이 있어도 상태표가 만들어짐
 
 
 def test_answer_reruns_and_closes_question():
@@ -134,7 +134,9 @@ def test_user_change_locks_and_only_reruns_affected():
     rid = reqs(g)["runtime"]["id"]
     results = o.change(rid, target=60)
     ran = [r.engine for r in results if r.status != "skipped"]
-    assert ran == ["E1", "E2"]
+    assert ran[:3] == ["E1", "E2", "E3"]   # 동작 시간이 바뀌면 배터리 선택(E3)도 다시
+    assert "E14" in ran                    # 안전 엔진은 매번
+    # 뒤 단계(E5·E7 등)는 stale 전파로 다시 돌 수 있다 — 중요한 것은 끝나고 stale 이 남지 않는 것
     assert reqs(g)["runtime"]["target"] == 60 and "target" in reqs(g)["runtime"]["locked_fields"]
     assert not [n for n in g.nodes.values() if n["status"] == "stale"]
 

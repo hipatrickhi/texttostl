@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Formlab — 상상을, 만들 수 있게</title>
+    <meta name="description" content="아이디어를 3D 개념 모델, 부품 목록과 배선 가이드로 구체화하는 설계 작업 공간이에요." />
+    <meta property="og:title" content="Formlab — 상상을, 만들 수 있게" />
+    <meta property="og:description" content="아이디어부터 3D 개념 모델, 부품과 배선까지 함께 설계해요." />
+    <!-- Body face: Pretendard Variable, always. -->
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <!--
+      Second family (display / serif), exactly one per template. Two ways:
+
+      A. Google Fonts (OFL): keep the two preconnects below and add ONE stylesheet link with
+         display=swap and only the weights you use, e.g.
+         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" />
+         Korean: Noto Serif KR · Gowun Batang · Nanum Myeongjo · Hahmlet · Song Myung · Black Han Sans ·
+         Do Hyeon · Gothic A1 · IBM Plex Sans KR · Bagel Fat One · Gugi
+         Latin display for wordmarks / numerals: Inter Tight · Instrument Serif · Space Grotesk ·
+         Bebas Neue · Anton · JetBrains Mono · IBM Plex Mono
+
+      B. Self-hosted: put the woff2 under public/fonts/ with its license file beside it, declare
+         @font-face in src/styles.css with font-display: swap, and delete the two preconnects.
+
+      Then point the token at it in src/styles.css:
+         @theme static { --font-display: "Noto Serif KR", var(--font-body); }
+      and use it through `font-display` / `.display` only. check.mjs fails the build if a
+      declared family never loads, so the token must name a face this page actually links.
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

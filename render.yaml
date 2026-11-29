@@ -1,0 +1,28 @@
+# Render 블루프린트 (DEPLOY.md): New → Blueprint → 이 저장소. 최상위 Dockerfile 로 빌드한다.
+services:
+  - type: web
+    name: hwcopilot
+    runtime: docker
+    plan: starter            # 영구 디스크는 유료 인스턴스에서만 붙는다
+    autoDeploy: true         # GitHub 에 push 하면 다시 배포
+    healthCheckPath: /api/health
+    envVars:
+      - key: HWCOPILOT_TRUST_PROXY
+        value: "1"           # Render 프록시 뒤에서 접속 IP·https 를 읽음
+      - key: HWCOPILOT_CREATE_PER_HOUR
+        value: "20"          # IP 하나가 한 시간에 만들 수 있는 설계(프로젝트) 수
+      - key: HWCOPILOT_POST_PER_MIN
+        value: "60"          # IP 하나의 분당 변경 요청 수
+      # AI(Claude). 켜려면 "1". 공개 사이트에서 켜면 방문자마다 사용료가 드니, 게이트웨이·콘솔에서 월 사용 한도를 먼저 정하세요.
+      - key: HWCOPILOT_USE_AI
+        value: "0"
+      - key: HWCOPILOT_AI_3D
+        value: "0"           # "1" 이면 엔진은 규칙 기반 그대로, 3D 개념 모델만 Claude 로 그림 (설계당 호출 1번)
+      - key: ANTHROPIC_BASE_URL
+        sync: false          # 비밀 값으로 입력. 예: https://api.baze.co/v1/gateway/claude
+      - key: ANTHROPIC_AUTH_TOKEN
+        sync: false          # 비밀 값으로 입력 (저장소·파일에 넣지 않음). ANTHROPIC_API_KEY 는 두지 않는다
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1

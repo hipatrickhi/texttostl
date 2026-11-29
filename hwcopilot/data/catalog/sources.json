@@ -1,0 +1,24 @@
+{
+  "_about": "판매처·데이터 출처별 이용 조건 (조사 보고서 '유통사 API는 가격·재고 조회용' 절, 2026-11-29 기준). 조항 번호는 자동 판독으로 읽은 것이라 계약 판단 전에 원문을 다시 확인해야 한다.",
+  "sources": {
+    "manual": {"name": "사람이 확인한 링크", "storable": true, "cache_hours": null, "mixing_allowed": true, "attribution": null,
+               "note": "국내 전자부품몰은 공개 API가 없고 네이버 쇼핑 검색 API는 2026-07-31 종료. 크롤링은 부정경쟁방지법·DB 제작자 권리 침해 판례가 있어 금지."},
+    "pololu": {"name": "Pololu API", "storable": true, "cache_hours": null, "mixing_allowed": true, "attribution": "Pololu",
+               "note": "전체 카탈로그를 내려받아 자체 DB에 넣고 주기적으로 갱신하는 용도를 명시."},
+    "adafruit": {"name": "Adafruit JSON API", "storable": true, "cache_hours": null, "mixing_allowed": true, "attribution": "Adafruit",
+                 "rate_per_min": 5, "note": "분당 5회 이하, 이미지 직접 링크 금지."},
+    "jlcparts": {"name": "jlcparts (MIT)", "storable": true, "cache_hours": null, "mixing_allowed": true, "attribution": null},
+    "digikey": {"name": "DigiKey Product Information v4", "storable": false, "cache_hours": 0, "mixing_allowed": false, "attribution": "DigiKey",
+                "rate_per_min": 120, "rate_per_day": 1000, "note": "자체 DB 구축·대량 내려받기 금지, 타사 데이터와 구분 없는 혼합 금지, 하위 사이트 노출은 사전 승인."},
+    "mouser": {"name": "Mouser Search API", "storable": false, "cache_hours": 0, "mixing_allowed": false, "attribution": "Mouser",
+               "rate_per_min": 30, "rate_per_day": 1000, "note": "캐시·기록·저장 금지, 경쟁적 이용 불가."},
+    "nexar": {"name": "Nexar (Octopart)", "storable": false, "cache_hours": 24, "mixing_allowed": false, "attribution": "Octopart",
+              "note": "반환 부품 수 과금, octopart.com 링크 필수. 검색은 퍼지 매칭이라 정확 일치는 호출자가 비교해야 함."},
+    "element14": {"name": "element14·Farnell·Newark", "storable": false, "cache_hours": 48, "mixing_allowed": false, "attribution": "element14",
+                  "note": "월 1회 이상 삭제, 경쟁사 데이터와 집계는 내부용만."},
+    "arrow": {"name": "Arrow", "storable": false, "cache_hours": 48, "mixing_allowed": false, "attribution": "Arrow",
+              "note": "다른 공개·상업 데이터 서비스에 결합 금지."},
+    "coupang_partners": {"name": "쿠팡 파트너스 API", "storable": false, "cache_hours": 24, "mixing_allowed": true, "attribution": "쿠팡",
+                         "affiliate": true, "note": "누적 판매 15만 원 후 최종 승인(제3자 자료 기준). 제휴 링크는 목록 맨 위에 분명한 한국어 고지 필요(공정위 추천·보증 심사지침)."}
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "_about": "모듈 핀 DB (E5). 조사 보고서: '모듈마다 핀 목록, 공급 전압 범위, 논리 레벨, 평균·최대 전류, 버스 주소를 담은 사내 부품 DB 가 배선 엔진의 주 자산'. 전압·전류·주소는 카탈로그(parts.json) specs 에 있고, 여기에는 핀과 연결 방식만 둔다. 핀 이름은 흔한 모듈 실크 인쇄 기준의 추정값(data_grade=estimate).",
+  "_legend": {
+    "power.rail": "logic=부품 공급 범위에 맞는 로직 레일(5V 또는 3V3), motor=배터리 레일(VBAT, 퓨즈 뒤), servo=서보 전용 레일, gnd=공통 접지",
+    "signals.need": "제어 보드 쪽에서 본 기능: dout(디지털 출력), din(디지털 입력), int(인터럽트 입력), pwm(PWM 출력), ain(아날로그 입력), dio(양방향, 1-Wire)",
+    "signals.level": "부품이 제어 보드로 내보내는 전압. 'supply' 면 부품 공급 레일 전압"
+  },
+  "data_grade": "estimate",
+  "parts": {
+    "cat:motor/tt_1_48": {"motor": ["M+", "M-"]},
+    "cat:motor/n20_6v_200": {"motor": ["M+", "M-"]},
+    "cat:motor/jga25_370_12v_170": {"motor": ["M+", "M-"]},
+    "cat:motor/jga25_370_12v_300": {"motor": ["M+", "M-"]},
+
+    "cat:driver/tb6612fng_module": {
+      "power": [{"pin": "VM", "rail": "motor"}, {"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+      "signals": [{"pin": "STBY", "need": "dout"}],
+      "channels": [{"pins": {"PWMA": "pwm", "AIN1": "dout", "AIN2": "dout"}, "out": ["AO1", "AO2"]},
+                   {"pins": {"PWMB": "pwm", "BIN1": "dout", "BIN2": "dout"}, "out": ["BO1", "BO2"]}]},
+    "cat:driver/drv8833_module": {
+      "power": [{"pin": "VM", "rail": "motor"}, {"pin": "GND", "rail": "gnd"}],
+      "channels": [{"pins": {"AIN1": "pwm", "AIN2": "pwm"}, "out": ["AOUT1", "AOUT2"]},
+                   {"pins": {"BIN1": "pwm", "BIN2": "pwm"}, "out": ["BOUT1", "BOUT2"]}]},
+    "cat:driver/l298n_module": {
+      "power": [{"pin": "12V", "rail": "motor"}, {"pin": "GND", "rail": "gnd"}],
+      "channels": [{"pins": {"ENA": "pwm", "IN1": "dout", "IN2": "dout"}, "out": ["OUT1", "OUT2"]},
+                   {"pins": {"ENB": "pwm", "IN3": "dout", "IN4": "dout"}, "out": ["OUT3", "OUT4"]}],
+      "note": "모듈의 5V 단자는 출력(내장 레귤레이터)이므로 로직 레일에 연결하지 않는다."},
+
+    "cat:servo/sg90": {"power": [{"pin": "V+", "rail": "servo"}, {"pin": "GND", "rail": "gnd"}], "signals": [{"pin": "SIG", "need": "pwm"}]},
+    "cat:servo/mg996r": {"power": [{"pin": "V+", "rail": "servo"}, {"pin": "GND", "rail": "gnd"}], "signals": [{"pin": "SIG", "need": "pwm"}]},
+    "cat:servo/ds3218": {"power": [{"pin": "V+", "rail": "servo"}, {"pin": "GND", "rail": "gnd"}], "signals": [{"pin": "SIG", "need": "pwm"}]},
+
+    "cat:batt/aa_nimh_4": {"battery": ["+", "-"]},
+    "cat:batt/li18650_2s_bms": {"battery": ["P+", "P-"]},
+    "cat:batt/lipo_2s_1000": {"battery": ["+", "-"]},
+    "cat:batt/lipo_3s_2200": {"battery": ["+", "-"]},
+    "cat:batt/lipo_4s_1500": {"battery": ["+", "-"]},
+
+    "cat:reg/lm2596_module": {"regulator": {"in": "IN+", "out": "OUT+", "gnd": ["IN-", "OUT-"]}},
+    "cat:reg/mp1584_module": {"regulator": {"in": "IN+", "out": "OUT+", "gnd": ["IN-", "OUT-"]}},
+    "cat:reg/xl4015_module": {"regulator": {"in": "IN+", "out": "OUT+", "gnd": ["IN-", "OUT-"]}},
+    "cat:prot/fuse_switch_kit": {"fuse": {"in": "IN", "out": "OUT"}},
+    "cat:prot/midi_fuse_kit": {"fuse": {"in": "IN", "out": "OUT"}},
+
+    "cat:sensor/hc_sr04": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                           "signals": [{"pin": "TRIG", "need": "dout"}, {"pin": "ECHO", "need": "din", "level": 5.0}]},
+    "cat:sensor/vl53l0x_qwiic": {"power": [{"pin": "VIN", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}], "bus": {"i2c": ["SDA", "SCL"]}},
+    "cat:sensor/tcrt5000_module": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                                   "signals": [{"pin": "DO", "need": "din", "level": "supply"}]},
+    "cat:sensor/mpu6050_gy521": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}], "bus": {"i2c": ["SDA", "SCL"]}},
+    "cat:sensor/bno055_qwiic": {"power": [{"pin": "VIN", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}], "bus": {"i2c": ["SDA", "SCL"]}},
+    "cat:sensor/bme280_qwiic": {"power": [{"pin": "VIN", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}], "bus": {"i2c": ["SDA", "SCL"]}},
+    "cat:sensor/bme280_3v3": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}], "bus": {"i2c": ["SDA", "SCL"]}},
+    "cat:sensor/ms5837_30ba": {"power": [{"pin": "VIN", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}], "bus": {"i2c": ["SDA", "SCL"]}},
+    "cat:sensor/ds18b20_waterproof": {"power": [{"pin": "VDD", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                                      "signals": [{"pin": "DQ", "need": "dio", "level": "supply", "adapter": "pullup_4k7"}]},
+    "cat:sensor/leak_probe": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                              "signals": [{"pin": "S", "need": "din", "level": "supply"}]},
+
+    "cat:esc/blheli_30a": {"power": [{"pin": "BAT+", "rail": "motor"}, {"pin": "BAT-", "rail": "gnd"}],
+                           "signals": [{"pin": "SIG", "need": "pwm"}], "phases": ["A", "B", "C"]},
+    "cat:esc/bidir_30a": {"power": [{"pin": "BAT+", "rail": "motor"}, {"pin": "BAT-", "rail": "gnd"}],
+                          "signals": [{"pin": "SIG", "need": "pwm"}], "phases": ["A", "B", "C"]},
+    "cat:bldc/2306_2450kv": {"phases": ["A", "B", "C"]},
+    "cat:bldc/2212_920kv": {"phases": ["A", "B", "C"]},
+    "cat:thruster/t200": {"phases": ["A", "B", "C"]},
+
+    "cat:comms/hc05": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                       "bus": {"uart": {"tx": "TXD", "rx": "RXD", "level": 3.3}}},
+    "cat:comms/rc_receiver": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                              "signals": [{"pin": "PPM", "need": "int", "level": 3.3}]},
+    "cat:comms/max485": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                         "bus": {"uart": {"tx": "RO", "rx": "DI", "level": 5.0}}, "signals": [{"pin": "DE_RE", "need": "dout"}]},
+    "cat:storage/microsd_module": {"power": [{"pin": "VCC", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                                   "bus": {"spi": ["SCK", "MOSI", "MISO"]}, "signals": [{"pin": "CS", "need": "dout"}]},
+
+    "cat:loaddrv/aod4184_module": {"power": [{"pin": "VIN+", "rail": "motor"}, {"pin": "GND", "rail": "gnd"}],
+                                   "signals": [{"pin": "PWM", "need": "pwm"}], "load_out": ["OUT+", "OUT-"]},
+    "cat:loaddrv/irf520_module": {"power": [{"pin": "VIN", "rail": "motor"}, {"pin": "GND", "rail": "gnd"}],
+                                  "signals": [{"pin": "SIG", "need": "pwm"}], "load_out": ["V+", "V-"]},
+
+    "cat:vision/esp32_s3_devkitc": {"power": [{"pin": "5V", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                                    "bus": {"uart": {"tx": "TX", "rx": "RX", "level": 3.3}}},
+    "cat:vision/esp32_p4_board": {"power": [{"pin": "5V", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                                  "bus": {"uart": {"tx": "TX", "rx": "RX", "level": 3.3}}},
+    "cat:vision/rpi5_4gb": {"power": [{"pin": "5V", "rail": "logic"}, {"pin": "GND", "rail": "gnd"}],
+                            "bus": {"uart": {"tx": "GPIO14", "rx": "GPIO15", "level": 3.3}}},
+    "cat:vision/jetson_orin_nano_super": {"bus": {"uart": {"tx": "UART_TX", "rx": "UART_RX", "level": 3.3}},
+                                          "note": "19 V 전용 어댑터로 따로 전원 (로직 레일에 연결하지 않음)"},
+    "cat:camera/ov2640": {"cable": "vision_compute"},
+    "cat:camera/rpi_cam_v3": {"cable": "vision_compute"},
+
+    "cat:chassis/2wd_acrylic": {},
+    "cat:frame/f450": {}
+  }
+}

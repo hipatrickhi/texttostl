@@ -3,16 +3,49 @@
 AI가 맡는 부분 : 문장에만 있는 추가 블록 제안 (예: "카메라로 촬영")  [HWCOPILOT_USE_AI=1 일 때]
 일반 코드     : 도메인 팩의 구성 패턴 선택, 완전성 규칙 검사(rules.completeness), 블록 연결
 
+조사 보고서 반영:
+  - 유도성 부하(릴레이·솔레노이드·펌프)에는 드라이버와 환류 다이오드 블록을 규칙으로 붙인다 (CMP-008).
+  - 카메라 인식은 요구 프레임률로 연산 등급을 고른다 (data/compute_tiers.json, 제조사 측정값).
+    YOLO(AGPL-3.0) 라이선스 주의를 블록 사양에 싣는다.
+
 쓰는 노드: FunctionBlock, BlockLink     연결: FunctionBlock -satisfies-> Requirement
 """
 from __future__ import annotations
 
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from ..services import domain
 from .base import Engine, RunResult, Task
 
 MAX_RULE_PASSES = 10
+DEFAULT_FPS = 1.0
+_TIERS_FILE = Path(__file__).resolve().parent.parent / "data" / "compute_tiers.json"
+
+
+@lru_cache(maxsize=1)
+def compute_tiers() -> dict[str, Any]:
+    return json.loads(_TIERS_FILE.read_text(encoding="utf-8"))
+
+
+def pick_compute_tier(fps: float) -> dict[str, Any]:
+    """요구 프레임률을 맞추는 가장 낮은 연산 등급 (보수적으로 측정 범위의 느린 쪽으로 판정)."""
+    data = compute_tiers()
+    if not fps > 0:
+        raise ValueError(f"요구 프레임률은 0 보다 커야 함: {fps!r}")
+    need_s = 1.0 / fps
+    for t in data["tiers"]:
+        if t["detect_s_per_frame"][1] <= need_s:
+            return {"tier": t["id"], "tier_name": t["name"], "detect_s_per_frame": t["detect_s_per_frame"],
+                    "required_fps": fps, "feasible": True, "recommend": t["recommend"],
+                    "license_note": data["license_note"], "source": data["_source"], "data_grade": data["data_grade"]}
+    top = data["tiers"][-1]
+    return {"tier": top["id"], "tier_name": top["name"], "detect_s_per_frame": top["detect_s_per_frame"],
+            "required_fps": fps, "feasible": False, "recommend": "요구 프레임률이 가장 높은 등급으로도 어렵습니다. 목표를 낮추세요.",
+            "license_note": data["license_note"], "source": data["_source"], "data_grade": data["data_grade"]}
 
 
 def completeness(blocks: list[dict[str, Any]], pack_id: str | None) -> list[dict[str, Any]]:
@@ -61,8 +94,8 @@ class ArchitectureEngine(Engine):
     def execute(self, task: Task) -> RunResult:
         g = self.graph
         reqs = g.by_type("Requirement")
-        if not reqs:
-            return RunResult(self.code, "skipped", "요구사항이 없습니다. E1 을 먼저 실행하세요.")
+        if not g.by_type("Brief") or not any(a.get("key") == "domain_pack" for a in g.by_type("Assumption")):
+            return RunResult(self.code, "skipped", "E1 이 아직 돌지 않았습니다. E1 을 먼저 실행하세요.")
         dom = next((a for a in g.by_type("Assumption") if a.get("key") == "domain_pack"), None)
         pack_id = dom["value"] if dom else None
         pack = domain.load_pack(pack_id) if pack_id else None
@@ -86,6 +119,14 @@ class ArchitectureEngine(Engine):
                             "satisfies": spec.get("satisfies", []), "origin": "domain_pattern",
                             "verified": "rule" if pack else "unverified"})
 
+        # 1-2) 분야와 무관하게 문장 키워드로 붙는 블록 (카메라 인식, 유도성 부하)
+        for spec in domain.common().get("keyword_blocks", []):
+            if spec["role"] in {x["role"] for x in planned}:
+                continue
+            if any(k.lower() in brief_text for k in spec["when_keywords"]):
+                planned.append({"role": spec["role"], "name": spec["name"], "spec": dict(spec["spec"]),
+                                "satisfies": [], "origin": "keyword_pattern", "verified": "rule"})
+
         # 2) (선택) AI 가 문장에서 추가 블록 제안 -> 추정 표시
         ai_used = False
         if self.llm.available():
@@ -93,13 +134,18 @@ class ArchitectureEngine(Engine):
             ai = self.tool("llm.blocks", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=_AI_SCHEMA,
                            engine=self.code, log=g.ai_log)
             for b in (ai or {}).get("blocks", []):
+                if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", b["role"]):  # 형식이 틀린 제안은 버린다
+                    continue
                 if b["role"] not in {x["role"] for x in planned}:
                     planned.append({"role": b["role"], "name": b["name"], "spec": {}, "satisfies": [],
                                     "origin": "ai_suggested", "why": b["why"], "verified": "ai_estimate"})
                     ai_used = True
 
-        # 3) 완전성 규칙: 빠진 블록 자동 채움
-        all_blocks = planned + [b for r, b in existing.items() if r not in {x["role"] for x in planned}]
+        # 3) 완전성 규칙: 빠진 블록 자동 채움.
+        # 전에 규칙으로 넣은 블록은 "있는 블록"으로 치지 않고 매번 다시 도출한다 — 그래야 그 사양(예: 인식 연산 등급)과
+        # satisfies 연결이 바뀐 요구사항에 맞춰 다시 계산된다 (아니면 stale 표시만 지워지고 옛 값이 남는다).
+        all_blocks = planned + [b for r, b in existing.items()
+                                if r not in {x["role"] for x in planned} and b.get("origin") != "completeness_rule"]
         for m in self.tool("rules.completeness", completeness, all_blocks, pack_id):
             b = m["block"]
             planned.append({"role": b["role"], "name": b["name"], "spec": dict(b.get("spec", {})),
@@ -110,6 +156,18 @@ class ArchitectureEngine(Engine):
         for b in planned:
             if b["role"] == "power_source":
                 b["satisfies"] = sorted(set(b["satisfies"]) | {"runtime", "flight_time"})
+            if b["role"] == "vision_compute":
+                fps_req = req_by_metric.get("inference_fps")
+                try:
+                    fps = float(fps_req["target"]) if fps_req else DEFAULT_FPS
+                except (TypeError, ValueError):
+                    fps = 0.0
+                fps_ok = fps > 0   # 0·음수·숫자가 아닌 목표는 쓸 수 없어 기본값으로 판정
+                b["spec"] = self.tool("compute.tier", pick_compute_tier, fps if fps_ok else DEFAULT_FPS)
+                b["spec"]["fps_origin"] = "requirement" if fps_req and fps_ok else "default"
+                b["satisfies"] = ["inference_fps"]
+                if not b["spec"]["feasible"]:
+                    b["verified"] = "calculated"
 
         p = self.new_patch("기능 블록 분해와 완전성 검사", ai=ai_used)
         role_ref: dict[str, str] = {}

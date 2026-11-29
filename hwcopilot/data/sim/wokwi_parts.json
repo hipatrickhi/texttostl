@@ -1,0 +1,33 @@
+{
+  "_about": "카탈로그 부품 → Wokwi 시뮬레이터 부품 종류와 핀 이름. 조사 보고서: Wokwi 는 펌웨어와 주변 장치를 함께 돌리는 턴키 서비스지만 지원 부품이 약 66종이고 전압·전류 한계는 검사하지 않는다. 상업 프로젝트는 Pro(좌석당 월 20유로, CI 2,000분), 타 SaaS 내장 조건은 확인 못 함.",
+  "_warning": "부품 종류·핀 이름은 Claude 가 일반 지식으로 적은 추정값 (data_grade=estimate). docs.wokwi.com 의 부품 문서로 확인해야 한다.",
+  "data_grade": "estimate",
+  "boards": {
+    "cat:mcu/arduino_uno_r3": {"type": "wokwi-arduino-uno", "pin_rules": [["^D(\\d+)$", "\\1"], ["^A(\\d+)$", "A\\1"]],
+                               "power": {"5V": "5V", "3V3": "3.3V", "GND": "GND.1"},
+                               "firmware": "build/sketch.ino.hex", "elf": "build/sketch.ino.elf"},
+    "cat:mcu/esp32_devkitc": {"type": "board-esp32-devkit-c-v4", "pin_rules": [["^GPIO(\\d+)$", "\\1"]],
+                              "power": {"5V": "5V", "3V3": "3V3", "GND": "GND.1"},
+                              "firmware": "build/sketch.ino.bin", "elf": "build/sketch.ino.elf"},
+    "cat:mcu/rpi_pico": {"type": "wokwi-pi-pico", "pin_rules": [["^(GP\\d+)$", "\\1"]],
+                         "power": {"5V": "VSYS", "3V3": "3V3", "GND": "GND.1"},
+                         "firmware": "build/sketch.ino.uf2", "elf": "build/sketch.ino.elf"}
+  },
+  "parts": {
+    "cat:sensor/hc_sr04": {"type": "wokwi-hc-sr04", "pins": {"VCC": "VCC", "TRIG": "TRIG", "ECHO": "ECHO", "GND": "GND"}},
+    "cat:servo/sg90": {"type": "wokwi-servo", "pins": {"V+": "V+", "SIG": "PWM", "GND": "GND"}},
+    "cat:servo/mg996r": {"type": "wokwi-servo", "pins": {"V+": "V+", "SIG": "PWM", "GND": "GND"}},
+    "cat:servo/ds3218": {"type": "wokwi-servo", "pins": {"V+": "V+", "SIG": "PWM", "GND": "GND"}},
+    "cat:sensor/mpu6050_gy521": {"type": "wokwi-mpu6050", "pins": {"VCC": "VCC", "GND": "GND", "SDA": "SDA", "SCL": "SCL"}},
+    "cat:sensor/ds18b20_waterproof": {"type": "board-ds18b20", "pins": {"VDD": "VCC", "DQ": "DQ", "GND": "GND"}},
+    "cat:storage/microsd_module": {"type": "wokwi-microsd-card",
+                                   "pins": {"VCC": "VCC", "GND": "GND", "SCK": "SCK", "MOSI": "DI", "MISO": "DO", "CS": "CS"}}
+  },
+  "resistor": {"type": "wokwi-resistor", "pins": ["1", "2"]},
+  "power_roles_omitted": ["power_source", "power_regulation", "power_protection", "servo_power", "chassis", "frame"],
+  "notes": [
+    "시뮬레이션에서는 배터리·레귤레이터·퓨즈를 빼고 보드 USB 전원으로 대신합니다.",
+    "Wokwi 는 전압·전류 한계를 검사하지 않습니다. 전기 규칙은 E5 의 검사 결과를 따르세요.",
+    "서보는 시뮬레이션에서 보드 5 V 에 연결되지만, 실제로는 반드시 별도 서보 전원 레일(E5 SERVO)을 씁니다."
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "_comment": "E6 이 어떤 전용 부품을 만들지 정하는 분야별 규칙 (분야 지식은 데이터). carrier = 대부분의 부품을 얹는 바탕 부품 (template 이 null 이면 늘 구매: 그 role 의 구매 부품이 바탕),attach = 따로 붙이는 브래킷, elsewhere_roles = 바탕에 얹지 않는 역할, integrated_roles = 바탕을 구매했을 때 그 안에 들어 있는 역할(E7 이 근사 배치), buy_instead = 원칙 9 '사는 편이 나은가' 판정.",
+  "zones": {
+    "front": ["sensor_distance", "sensor_line", "vision"],
+    "rear": ["power_source", "power_protection"]
+  },
+  "under_roles": ["sensor_line"],
+  "domains": {
+    "ground_vehicle": {
+      "carrier": {"template": "base_plate", "role": "chassis", "purpose": "차체 판"},
+      "attach": [
+        {"role": "sensor_distance", "template": "sensor_bracket", "purpose": "전방 거리 센서 브래킷", "zone": "front"},
+        {"role": "drive_motor", "need_feature": "shaft", "template": "motor_mount", "purpose": "모터 마운트", "under": true}
+      ],
+      "ground": {"wheel_feature": "bore", "caster_feature": "ball", "spacer_template": "caster_spacer"},
+      "integrated_roles": ["drive_motor"],
+      "elsewhere_roles": []
+    },
+    "robot_arm": {
+      "carrier": {"template": "base_plate", "role": "frame", "purpose": "로봇팔 베이스 판"},
+      "links": {"role": "servo", "template": "link_bar", "purpose": "팔 링크"},
+      "elsewhere_roles": ["servo"]
+    },
+    "instrument": {
+      "carrier": {"template": "enclosure", "purpose": "계측 장치 케이스", "lid": "enclosure_lid"},
+      "vent_roles": ["sensor_env", "sensor_temp"],
+      "elsewhere_roles": []
+    },
+    "underwater": {
+      "carrier": {"template": "tray", "purpose": "수밀 하우징 안 전자부 트레이"},
+      "buy_instead": [
+        {"role": "waterproof_enclosure", "what": "아크릴 튜브 수밀 하우징 (O-링 엔드캡, 케이블 관통 볼트)",
+         "why": "3D 출력 하우징은 층 사이로 물이 새기 쉬워 수밀을 보장하기 어렵습니다. 검증된 튜브 하우징을 사고, 안쪽 트레이만 만듭니다."}
+      ],
+      "elsewhere_roles": ["thruster", "waterproof_enclosure", "esc"]
+    },
+    "aerial": {
+      "carrier": {"template": null, "role": "frame", "purpose": "구매 프레임 (전용 판 없음)"},
+      "integrated_roles": ["bldc_motor"],
+      "buy_instead": [
+        {"role": "frame", "what": "250급 쿼드 프레임 키트 (탄소 판)",
+         "why": "출력한 프레임은 진동과 강성이 문제이고 추락 시 부서져 프로펠러 사고로 이어집니다. 프레임 키트가 싸고 검증되어 있습니다."}
+      ],
+      "elsewhere_roles": ["bldc_motor", "frame"]
+    },
+    "_default": {
+      "carrier": {"template": "base_plate", "purpose": "부품 장착 판"},
+      "elsewhere_roles": []
+    }
+  }
+}

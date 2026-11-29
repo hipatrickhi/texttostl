@@ -1,0 +1,139 @@
+{
+  "_about": "E14 위험 규칙표 (원칙 8: 위험은 먼저, 크게). 분야 지식은 코드가 아니라 이 데이터에 둔다. match 의 각 조건은 '하나라도 맞으면' 위험으로 본다. 도메인 팩의 hazards 이름(lithium_battery, propeller, water_electric, pinch_rotating, flight_rules)을 그대로 쓴다.",
+  "_match_keys": {
+    "pack": "도메인 팩 hazards 목록에 이 ID 가 있으면",
+    "roles": "PartInstance.role 또는 FunctionBlock.role",
+    "chemistry": "PartInstance.snapshot.tags.chemistry",
+    "keywords": "PartInstance/FunctionBlock 이름, Brief 문장 (소문자 포함 검사, '볼트'는 'v' 로 바꿔서 비교: '220볼트' -> '220v')",
+    "equipment": "사용자 프로필 answers.equipment (보유 장비 답변) 안 문자열",
+    "processes": "ProcessPlan.process (E8)",
+    "rail_over_policy": "Rail.nominal_v 가 policy.max_dc_v 초과이거나 교류(ac) 레일",
+    "current_over_a": "Rail.i_load (없으면 i_max) 가 이 값(A) 초과",
+    "not_packs": "이 분야(도메인 팩)로 판정된 프로젝트에는 적용하지 않음 (예: '수중 드론'의 '드론'으로 비행 규정이 걸리지 않게)",
+    "pack_needs_part": "(위험 항목 옵션) 부품이 이미 골라졌으면 도메인 팩만으로는 적용하지 않고 부품 근거가 있어야 적용"
+  },
+  "policy": {
+    "_note": "제품 정책 (법 조항이 아님): 학생이 직접 배선하는 범위를 안전 초저전압(SELV) 수준으로 제한한다. 넘는 회로는 인증 전원 어댑터 뒤 저전압 쪽만 설계한다.",
+    "max_dc_v": 60,
+    "max_ac_vrms": 30,
+    "battery_wh_transport_note": 100,
+    "supervisor": "보호자 또는 지도교사"
+  },
+  "levels": {
+    "block": {"severity": "error", "label": "차단", "confirm": false},
+    "danger": {"severity": "confirm", "label": "위험", "confirm": true},
+    "warning": {"severity": "confirm", "label": "경고", "confirm": true},
+    "caution": {"severity": "warning", "label": "주의", "confirm": false},
+    "regulation": {"severity": "confirm", "label": "규정 확인", "confirm": true}
+  },
+  "hazards": {
+    "mains_voltage": {
+      "level": "block",
+      "title": "220 V 상용 전원·고전압",
+      "match": {"rail_over_policy": true, "keywords": ["220v", "220 v", "110v", "110 v", "상용 전원", "상용전원", "콘센트", "고전압", "ac 220",
+                                                         "교류 전원", "교류전원", "교류 220", "가정용 전원", "가정용 전기", "ac 전원", "ac전원", "mains"]},
+      "warning": "220 V 상용 전원이나 60 V 넘는 직류는 감전·화재 위험이 커서 이 사이트가 배선을 설계하지 않습니다.",
+      "controls": ["콘센트 쪽은 인증(KC) 받은 완제품 어댑터(SMPS)를 쓰고, 어댑터의 저전압 출력 쪽만 다루기", "어댑터 케이스를 열거나 220 V 선을 자르고 잇지 않기"],
+      "stages": ["architecture", "wiring", "build"],
+      "fix_engine": "E5",
+      "fix_reason": "상용 전원·고전압 레일을 인증 어댑터의 저전압 출력으로 바꿔 주세요."
+    },
+    "lithium_battery": {
+      "level": "warning",
+      "title": "리튬 배터리 (단락·과충전 시 화재)",
+      "match": {"pack": true, "chemistry": ["lipo", "li_ion", "lifepo4", "li_po"], "keywords": ["lipo", "리튬", "18650", "li-ion", "리포"]},
+      "pack_needs_part": true,
+      "warning": "리튬 배터리는 단락, 과충전, 찍힘, 과방전으로 불이 나거나 부풀 수 있습니다.",
+      "controls": ["전용(밸런스) 충전기로만 충전하고, 충전 중에는 자리를 비우지 않기", "불연 충전백(LiPo 백)이나 금속 통 안에서 충전·보관", "배터리 출력 바로 뒤에 퓨즈와 전원 스위치 넣기", "부풀거나 찍히거나 뜨거워진 배터리는 쓰지 말고 지정된 곳에 폐기", "배선 중에는 배터리를 빼 두고, 피복 벗긴 전선 끝을 맞닿게 두지 않기"],
+      "stages": ["parts", "wiring", "build"],
+      "checks": [{"check": "rail_protection", "needs": ["fuse", "퓨즈", "polyfuse", "ptc"], "fix_engine": "E5",
+                  "message": "배터리에서 나오는 레일에 퓨즈(보호 소자)가 없습니다.",
+                  "fix_reason": "배터리 출력 레일 protection 에 퓨즈를 넣어 주세요 (정격은 calc.fuse_rating)."},
+                 {"check": "battery_energy", "message": "배터리 에너지가 100 Wh 를 넘습니다. 항공 운송(해외 대회 이동 등)에 제한이 있으니 항공사 규정을 확인하세요."}]
+    },
+    "propeller": {
+      "level": "danger",
+      "title": "프로펠러 (회전 날에 베임)",
+      "match": {"pack": true, "roles": ["bldc_motor", "thruster", "propeller"], "keywords": ["프로펠러", "propeller", "프롭"]},
+      "pack_needs_part": true,
+      "warning": "고속으로 도는 프로펠러는 손가락과 눈을 크게 다치게 할 수 있습니다.",
+      "controls": ["프로펠러는 맨 마지막 단계에 달기", "모터 시험·펌웨어 업로드·설정은 프로펠러를 뗀 상태에서", "시험 중 보안경을 쓰고, 기체를 고정하고, 사람 쪽을 향하지 않게", "전원 연결 전에 스로틀(출력)을 0 으로, 비상 정지 방법을 먼저 정하기"],
+      "stages": ["build", "support"]
+    },
+    "water_electric": {
+      "level": "warning",
+      "title": "물과 전기 (누수·감전·배터리 손상)",
+      "match": {"pack": true, "roles": ["waterproof_enclosure", "leak_sensor", "thruster"], "keywords": ["수중", "방수", "물속"]},
+      "warning": "물이 전자부품이나 배터리에 닿으면 단락·발열·부식이 생기고, 사람이 있는 물에서는 감전 위험이 있습니다.",
+      "controls": ["전자부품을 넣기 전에 빈 하우징으로 누수 시험부터 하기", "물속에 들어가는 회로와 테더는 낮은 전압으로 유지", "사람이 들어가 있는 수영장·욕조에서 시험하지 않기", "누수 감지 시 전원을 끄는 동작을 먼저 시험하기"],
+      "stages": ["custom_parts", "build", "support"]
+    },
+    "pinch_rotating": {
+      "level": "warning",
+      "title": "회전체·끼임 (모터·기어·관절)",
+      "match": {"pack": true, "roles": ["drive_motor", "servo"]},
+      "warning": "모터, 바퀴, 기어, 로봇팔 관절에 손가락·머리카락·옷이 끼일 수 있습니다.",
+      "controls": ["처음 구동은 바퀴를 바닥에서 띄우거나 팔을 낮은 출력으로", "손이 닿는 곳에 전원 스위치(비상 정지)를 두기", "머리카락을 묶고 늘어지는 소매·장신구를 정리", "기어·벨트에 덮개 달기"],
+      "stages": ["build", "support"]
+    },
+    "flight_rules": {
+      "level": "regulation",
+      "title": "비행 규정 (비행 구역·기체 신고)",
+      "match": {"pack": true, "keywords": ["드론", "drone", "비행", "쿼드콥터"], "not_packs": ["underwater", "ground_vehicle", "robot_arm"]},
+      "warning": "야외 비행은 비행 금지·제한 구역, 기체 신고·비행 승인 대상인지 먼저 확인해야 합니다.",
+      "controls": ["야외 비행 전에 국토교통부 '드론 원스톱 민원서비스'에서 비행 가능 구역과 신고·승인 필요 여부 확인", "첫 비행은 안전망이 있는 실내나 넓은 빈 공간에서 낮게", "사람 위로 날리지 않기"],
+      "stages": ["build", "support"],
+      "verify_note": "구체적 기준(무게·구역)은 관할 기관 최신 안내로 확인해야 합니다."
+    },
+    "high_current": {
+      "level": "caution",
+      "title": "대전류 (전선·커넥터 과열)",
+      "match": {"current_over_a": 10, "roles": ["esc"]},
+      "warning": "10 A 넘는 전류가 흐르는 선과 커넥터는 굵기가 부족하면 녹거나 불이 날 수 있습니다.",
+      "controls": ["전류에 맞는 굵기의 전선 쓰기 (E5 배선표의 굵기 확인)", "정격 전류가 맞는 커넥터(XT60 등) 쓰기", "퓨즈 넣기"],
+      "stages": ["wiring", "build"]
+    },
+    "soldering": {
+      "level": "caution",
+      "title": "납땜 (화상·연기)",
+      "match": {"equipment": ["solder", "납땜", "인두"]},
+      "warning": "인두 끝은 300 °C 이상이고 납땜 연기는 들이마시면 좋지 않습니다.",
+      "controls": ["인두는 항상 거치대에", "환기하고 연기를 얼굴로 직접 받지 않기", "보안경 쓰기", "작업 후 손 씻기"],
+      "stages": ["wiring", "build"]
+    },
+    "laser_cutting": {
+      "level": "warning",
+      "title": "레이저 커터 (화재·유독 가스)",
+      "match": {"processes": ["laser"], "equipment": ["laser", "레이저"]},
+      "warning": "레이저 커터는 가공 중 불이 붙을 수 있고, PVC 같은 염소 함유 재료는 유독 가스를 냅니다.",
+      "controls": ["가공 중에는 자리를 비우지 않기", "PVC·비닐 등 염소 함유 재료는 자르지 않기 (아크릴·MDF·합판 확인)", "공간 담당자의 안전 교육을 받은 뒤 사용", "소화기 위치 확인"],
+      "stages": ["manufacturing"]
+    },
+    "hot_surfaces": {
+      "level": "caution",
+      "title": "3D 프린터 고온부",
+      "match": {"processes": ["fdm"], "equipment": ["fdm", "3d 프린터", "3d프린터"]},
+      "warning": "FDM 노즐(약 200 °C 이상)과 베드는 화상을 입힐 수 있습니다.",
+      "controls": ["출력 중이나 직후에 노즐·베드 만지지 않기", "환기되는 곳에서 출력"],
+      "stages": ["manufacturing"]
+    },
+    "human_participants": {
+      "level": "regulation",
+      "title": "사람 대상 연구 (연구윤리 승인)",
+      "match": {"keywords": ["피험자", "설문", "참가자", "사람을 대상", "심박", "웨어러블", "생체 신호", "뇌파", "근전도", "human subject"]},
+      "warning": "사람을 측정하거나 사람에게 시험하는 연구는 대회 규정상 시작 전에 연구윤리 심의(IRB 등) 승인이 필요할 수 있습니다.",
+      "controls": ["실험 시작 전에 지도교사와 대회 규정(사람 대상 연구 항목)을 확인", "필요하면 승인 서류를 실험 전에 받기", "참가자 동의서 준비"],
+      "stages": ["requirements", "research"],
+      "regulation": {"source": "ISEF Rules for All Projects", "url": "https://www.societyforscience.org/isef/international-rules/rules-for-all-projects/", "verify_note": "대회별(KSEF 등) 원문에서 재확인 필요"}
+    },
+    "vertebrate_animals": {
+      "level": "regulation",
+      "title": "척추동물 대상 연구",
+      "match": {"keywords": ["동물 실험", "생쥐", "실험쥐", "실험용 쥐", "쥐 실험", "쥐를 ", "쥐의 행동", "물고기 행동", "반려동물", "animal"]},
+      "warning": "척추동물이 관련된 연구는 대회 규정상 사전 심사·승인이 필요할 수 있습니다.",
+      "controls": ["실험 시작 전에 지도교사와 대회 규정(척추동물 항목)을 확인"],
+      "stages": ["requirements", "research"],
+      "regulation": {"source": "ISEF Rules for All Projects", "url": "https://www.societyforscience.org/isef/international-rules/rules-for-all-projects/", "verify_note": "대회별 원문에서 재확인 필요"}
+    }
+  }
+}

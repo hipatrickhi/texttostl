@@ -1,0 +1,97 @@
+{
+  "_comment": "E8 공정 규칙표. 숫자와 출처는 '하드웨어 설계 사이트 엔진 도구 조사.md' 제작 경로 절. 출처가 엇갈리면 엄격한 값을 통과 기준(pass), 느슨한 값을 경고 기준(warn)으로 둔다. min 계열: pass 이상 통과, warn 이상 경고, 그 밑은 실패. max 계열은 반대.",
+  "processes": {
+    "fdm": {
+      "name": "FDM 3D 프린팅", "where_equipment": "fdm",
+      "tol_mm": 0.5, "tol_src": "FDM(가정용) ±0.5%, 하한 ±0.5 mm (Protolabs Network), Prusa 장비는 0.2 mm 이상 정확",
+      "bed_mm_default": [220, 220, 250],
+      "checks": [
+        {"id": "M-FDM-01", "what": "벽 두께", "metric": "min_wall_mm", "pass": 0.8, "side": "min",
+         "src": "벽 0.8 mm 이상 (Protolabs Network FDM 설계 가이드), CADClamp: 벽 두께 선폭 2배 이상"},
+        {"id": "M-FDM-02", "what": "구멍 지름", "metric": "min_hole_mm", "pass": 2.0, "side": "min", "src": "구멍 2 mm 이상 (FDM 설계 가이드)"},
+        {"id": "M-FDM-03", "what": "오버행 각", "metric": "overhang_deg", "pass": 45, "warn": 60, "side": "max",
+         "src": "오버행 45° 미만 통과·60° 초과 실패 (CADClamp, Apache-2.0)"},
+        {"id": "M-FDM-04", "what": "브리지 길이", "metric": "max_bridge_mm", "pass": 5, "warn": 10, "side": "max",
+         "src": "브리지 5 mm 통과, 10 mm 까지 경고 (FDM 설계 가이드)"},
+        {"id": "M-FDM-05", "what": "인서트 보스 둘레 벽", "metric": "insert_wall_mm", "pass": 1.6, "side": "min",
+         "src": "M3 열 삽입 너트 구멍 3.85~3.9 mm, 둘레 벽 1.6 mm 이상 (DigiKey Maker.io)"},
+        {"id": "M-FDM-06", "what": "베드 안에 들어감", "metric": "fits_bed", "pass": 1, "side": "min", "src": "사용자 프린터 베드 (기본 220×220×250 mm)"}
+      ],
+      "settings": {"layer_mm": 0.2, "infill_pct": 30, "walls": 3, "nozzle_mm": 0.4, "supports": "없음",
+                   "orientation": "가장 넓은 평면을 베드에"},
+      "estimate": {"flow_mm3_s": 6.0, "heatup_min": 5.0, "src": "default: 0.4 mm 노즐 PLA 유효 압출량 근사. 슬라이서가 있으면 슬라이서 값을 쓴다"},
+      "krw_per_g": {"pla": 25, "petg": 30}, "krw_src": "default: 1 kg 스풀 2.5~3만 원 기준 근사",
+      "materials": ["pla", "petg"]
+    },
+    "sla": {
+      "name": "SLA 레진 프린팅", "where_equipment": "sla",
+      "tol_mm": 0.1, "tol_src": "데스크톱 ±0.5%, 하한 ±0.10 mm",
+      "bed_mm_default": [145, 145, 175],
+      "checks": [
+        {"id": "M-SLA-01", "what": "벽 두께", "metric": "min_wall_mm", "pass": 0.5, "side": "min",
+         "src": "벽 0.5 mm 일반 권장, 외주는 크기에 따라 0.5~2.0 mm (Formlabs, JLC3DP)"},
+        {"id": "M-SLA-02", "what": "베드 안에 들어감", "metric": "fits_bed", "pass": 1, "side": "min", "src": "장비 베드"}
+      ],
+      "settings": {"layer_mm": 0.05, "note": "속 빈 부품에는 배출 구멍, 틈새 0.4 mm 이상"},
+      "materials": ["resin"]
+    },
+    "sls_mjf": {
+      "name": "SLS·MJF 나일론 (외주)", "where_equipment": null,
+      "tol_mm": 0.3, "tol_src": "±0.3%, 하한 ±0.3 mm",
+      "checks": [
+        {"id": "M-SLS-01", "what": "벽 두께", "metric": "min_wall_mm", "pass": 0.7, "warn": 0.5, "side": "min",
+         "src": "벽 SLS 0.7 mm·MJF 0.5 mm, 조립 틈새 0.2~0.4 mm·가동 0.6 mm (JLC3DP)"}
+      ],
+      "materials": ["pa12"]
+    },
+    "laser": {
+      "name": "레이저 절단 (판재)", "where_equipment": "laser",
+      "tol_mm": 0.1, "tol_src": "±0.1 mm (바로발주·PCBWay 참고값)",
+      "bed_mm_default": [600, 400, 10],
+      "sheet_mm": {"acrylic": [2, 3, 5], "mdf": [3, 5]},
+      "checks": [
+        {"id": "M-LAS-01", "what": "판재 두께가 재고 규격", "metric": "sheet_stock", "pass": 1, "side": "min", "src": "아크릴 2·3·5 mm, MDF 3·5 mm (default)"},
+        {"id": "M-LAS-02", "what": "구멍 지름 ÷ 두께", "metric": "hole_over_t", "pass": 1.0, "warn": 0.5, "side": "min",
+         "src": "구멍 지름은 두께 이상이면 통과·두께의 절반까지 경고 (SendCutSend)"},
+        {"id": "M-LAS-03", "what": "구멍–가장자리 ÷ 두께", "metric": "ligament_over_t", "pass": 2.0, "warn": 1.5, "side": "min",
+         "src": "구멍–가장자리 거리 두께의 1.5~2배 (SendCutSend, Xometry Pro)"},
+        {"id": "M-LAS-04", "what": "절단 베드 안에 들어감", "metric": "fits_bed", "pass": 1, "side": "min", "src": "메이커스페이스 CO2 레이저 600×400 mm 기준 (default)"}
+      ],
+      "settings": {"layer": "CUT", "scale": "1:1 mm", "note": "파일당 부품 하나, 단일 레이어, 닫힌 윤곽, 글자는 외곽선, 치수·표제란 없음"},
+      "materials": ["acrylic", "mdf"]
+    },
+    "cnc": {
+      "name": "CNC 가공 (외주)", "where_equipment": "cnc",
+      "tol_mm": 0.125, "tol_src": "미지정 시 ±0.125 mm, 도면에 없으면 ISO 2768 중급 (Protolabs Network, JLCCNC)",
+      "checks": [
+        {"id": "M-CNC-01", "what": "벽 두께 (금속)", "metric": "min_wall_mm", "pass": 0.8, "side": "min",
+         "src": "벽 금속 0.8 mm·플라스틱 1.5 mm (Protolabs Network CNC 설계)"},
+        {"id": "M-CNC-02", "what": "구멍 깊이 ÷ 지름", "metric": "hole_depth_ratio", "pass": 4.0, "side": "max", "src": "구멍 깊이는 지름의 4배 이하"},
+        {"id": "M-CNC-03", "what": "나사 크기", "metric": "min_thread_mm", "pass": 6.0, "warn": 2.0, "side": "min", "src": "나사는 M6 이상 권장"}
+      ],
+      "settings": {"general_tolerance": "ISO 2768-m", "note": "나사는 모델링하지 말고 탭 드릴 지름 구멍 + 도면 표기"},
+      "materials": ["al6061"]
+    },
+    "profile": {
+      "name": "알루미늄 프로파일 절단 (구매)", "where_equipment": null,
+      "tol_mm": 0.5, "tol_src": "디바이스마트: 최소 50 mm부터 0.5 mm 이내 공차로 무료 절단, 1~3일",
+      "checks": [], "materials": ["al6063"]
+    },
+    "sheet": {
+      "name": "판금 (외주)", "where_equipment": null,
+      "tol_mm": 0.2, "tol_src": "default: 절곡 판금 외주 일반 공차 근사. 업체별 절곡 반경·K 계수는 업체 견적에서 확인",
+      "checks": [],
+      "settings": {"general_tolerance": "ISO 2768-m", "note": "전개도(DXF)는 업체가 만들거나 FreeCAD SheetMetal 필요"},
+      "materials": ["al6061"]
+    },
+    "buy": {"name": "구매", "where_equipment": null, "checks": [], "materials": []}
+  },
+  "equipment_words": {
+    "fdm": ["fdm", "3d 프린터", "3d프린터", "프린터", "3d printer"],
+    "sla": ["sla", "레진"],
+    "laser": ["laser", "레이저"],
+    "cnc": ["cnc", "밀링"]
+  },
+  "equipment_default": ["fdm"],
+  "equipment_default_note": "장비 질문에 아직 답이 없어 FDM 프린터가 있다고 가정했습니다."
+}

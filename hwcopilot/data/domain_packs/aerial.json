@@ -2,7 +2,7 @@
   "id": "aerial",
   "name": "비행 (멀티콥터)",
   "keywords": ["드론", "비행", "쿼드콥터", "멀티콥터", "drone", "quadcopter", "uav"],
-  "typical": {"min_cost_krw": 180000, "parts_lead_days": 7, "build_days": 21},
+  "typical": {"min_cost_krw": 180000, "domestic_lead_days": 2, "overseas_lead_days": 14, "build_days": 21},
   "requirements": [
     {"metric": "mass", "text": "이륙 질량", "unit": "kg", "default": 0.6, "tolerance": 0.1, "priority": "must", "verify_by": "measure",
      "limit_max": 2.0, "limit_reason": "2 kg 이상 기체는 학교 실습 안전 기준과 비행 규정 검토가 필요합니다."},
@@ -15,7 +15,7 @@
     {"role": "imu", "name": "관성 센서(IMU)", "spec": {}},
     {"role": "bldc_motor", "name": "브러시리스 모터", "spec": {"qty": 4}, "satisfies": ["thrust_to_weight"]},
     {"role": "frame", "name": "프레임", "spec": {}, "satisfies": ["mass"]},
-    {"role": "comms", "name": "조종 수신기", "spec": {}}
+    {"role": "comms", "name": "조종 수신기", "spec": {"kind": "rc_receiver"}}
   ],
   "physics_checks": ["thrust_to_weight", "center_of_mass"],
   "hazards": ["lithium_battery", "propeller", "flight_rules"]

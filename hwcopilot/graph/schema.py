@@ -55,7 +55,7 @@ NODE_TYPES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "Decision": ("DEC", ("*",), ("what", "why")),
     "Evidence": ("EVD", ("E4", "E13"), ("source", "value")),
     "ChangeRequest": ("CR", ("*",), ("frm", "to", "targets", "reason", "state")),
-    "Issue": ("ISS", ("E13", "E14", "E5", "E7", "E8"), ("rule_id", "severity", "targets", "message")),
+    "Issue": ("ISS", ("E13", "E14", "E4", "E5", "E7", "E8"), ("rule_id", "severity", "targets", "message")),
 }
 
 SEVERITIES = ("error", "warning", "info", "confirm")

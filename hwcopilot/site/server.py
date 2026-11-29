@@ -1,0 +1,239 @@
+"""웹사이트 서버: formlab 화면(frontend/) + 하드웨어 엔진을 한 주소에서 띄운다.
+
+  /                         formlab 화면 (frontend/dist, `cd frontend && npm run build` 로 만든다)
+  /api/designs/generate     POST {prompt, budget} → 엔진 실행 → 줄 단위 JSON 스트림 (status… → done | error)
+  /api/designs/projects     GET  이 브라우저가 만든 설계 목록 (쿠키 formlab_session 기준)
+  /api/designs/projects/ID  GET  설계 하나
+  나머지 /api/…, /p/ID, /static/…   엔진 웹 앱(hwcopilot.web.app) 그대로 — 상세 화면, STL 등 파일 받기, 답변·변경
+
+실행: python -m hwcopilot.site  (개발 때 화면은 `cd frontend && npm run dev` 가 5173 에서 /api 를 여기로 넘긴다)
+환경변수:
+  HWCOPILOT_DATA_DIR        프로젝트·산출물 저장 폴더 (엔진 웹 앱과 같이 씀, 기본 ./webdata)
+  HWCOPILOT_FRONTEND_DIST   화면 빌드 폴더 (기본 <저장소>/frontend/dist)
+  HWCOPILOT_CREATE_PER_HOUR IP 하나가 한 시간에 만들 수 있는 설계 수 (기본 20, 엔진 웹 앱과 같은 값)
+  HWCOPILOT_TRUST_PROXY=1   프록시 뒤에서 X-Forwarded-For 로 접속 IP 를 읽음
+프로세스 하나로 돌린다: 요청 제한과 엔진 웹 앱의 프로젝트 잠금이 프로세스 메모리에 있다.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import itertools
+import json
+import logging
+import os
+import re
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from ..web import service, store
+from ..web.app import app as engine_app
+from .adapter import to_design
+
+log = logging.getLogger("hwcopilot.site")
+
+DIST = Path(os.environ.get("HWCOPILOT_FRONTEND_DIST")
+            or Path(__file__).resolve().parents[2] / "frontend" / "dist")
+COOKIE = "formlab_session"
+# formlab 은 "텍스트 → STL" 화면이므로 3D 프린터가 있다고 보고 시작한다 (출력 부품을 설계하게).
+DEFAULT_ANSWERS = {"equipment": ["fdm", "soldering", "multimeter"]}
+FAILURE = "설계를 완료하지 못했어요. 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요."
+PROGRESS = itertools.cycle([
+    "요구사항과 기능 블록을 정리하고 있어요.",
+    "부품을 고르고 배선을 짜고 있어요.",
+    "출력할 부품의 형상과 STL 을 만들고 있어요.",
+    "배치와 조립 순서를 확인하고 있어요.",
+])
+CREATE_PER_HOUR = int(os.environ.get("HWCOPILOT_CREATE_PER_HOUR", "20"))
+_hits: dict[str, deque] = defaultdict(deque)
+_index_lock = threading.Lock()
+
+
+# ---------------------------------------------------------------- 저장 (DATA_DIR/formlab)
+def _dir(name: str) -> Path:
+    d = store.data_dir() / "formlab" / name
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _write_json(path: Path, data: Any) -> None:
+    tmp = path.with_name(path.name + f".{secrets.token_hex(4)}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path, default: Any) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+
+def _owner(request: Request) -> tuple[str, str | None]:
+    """(소유자 키, 새로 발급한 쿠키 값 또는 None). 로그인 없이 브라우저 쿠키로 '내 설계'를 묶는다."""
+    token = request.cookies.get(COOKIE) or ""
+    fresh = None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", token):
+        token = fresh = secrets.token_urlsafe(24)
+    return hashlib.sha256(f"session:{token}".encode()).hexdigest(), fresh
+
+
+def _with_cookie(resp: Response, fresh: str | None, request: Request) -> Response:
+    if fresh:
+        resp.set_cookie(COOKIE, fresh, max_age=31_536_000, httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https")
+    return resp
+
+
+def _client_ip(request: Request) -> str:
+    if os.environ.get("HWCOPILOT_TRUST_PROXY") == "1":
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def _rate_limited(ip: str) -> bool:
+    now, q = time.time(), _hits[ip]
+    while q and now - q[0] > 3600:
+        q.popleft()
+    if len(q) >= CREATE_PER_HOUR:
+        return True
+    q.append(now)
+    return False
+
+
+def _brief(prompt: str, budget: str) -> str:
+    """formlab 의 예산 선택('20만~40만원')을 엔진이 읽는 문장('예산 40만원')으로 붙인다."""
+    nums = re.findall(r"(\d+(?:\.\d+)?)\s*만", budget or "")
+    if nums and "예산" not in prompt:
+        return f"{prompt}, 예산 {nums[-1]}만원"
+    return prompt
+
+
+def _build(prompt: str, budget: str, owner: str) -> dict[str, Any]:
+    res = service.create(_brief(prompt, budget), DEFAULT_ANSWERS)
+    pid = res["id"]
+    graph, _ = store.load(pid)
+    design = to_design(graph, pid, prompt, ai=True)    # AI 가 켜져 있을 때만 Claude 가 3D 개념 모델을 그린다
+    created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    project = {"id": pid, "prompt": prompt, "design": design, "created_at": created}
+    _write_json(_dir("designs") / f"{pid}.json", {**project, "owner": owner})
+    with _index_lock:
+        path = _dir("owners") / f"{owner}.json"
+        rows = _read_json(path, [])
+        rows.insert(0, {"id": pid, "title": design["title"], "created_at": created})
+        _write_json(path, rows[:200])
+    return project
+
+
+# ---------------------------------------------------------------- formlab API
+def _line(event: dict[str, Any]) -> str:
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+async def generate(request: Request) -> Response:
+    owner, fresh = _owner(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    prompt = str(body.get("prompt") or "").strip()[:2000]
+    budget = str(body.get("budget") or "")[:80]
+    if len(prompt) < 5:
+        return _with_cookie(JSONResponse({"error": "만들고 싶은 것을 5자 이상 적어 주세요."}, 400), fresh, request)
+    if _rate_limited(_client_ip(request)):
+        return _with_cookie(JSONResponse({"error": "설계 요청이 많아요. 잠시 후 다시 시도해 주세요."}, 429), fresh, request)
+
+    async def events() -> AsyncIterator[str]:
+        yield _line({"type": "status", "message": "요구사항을 정리하고 있어요."})
+        task = asyncio.ensure_future(run_in_threadpool(_build, prompt, budget, owner))
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=4)
+            if done:
+                break
+            yield _line({"type": "status", "message": next(PROGRESS)})
+        try:
+            project = task.result()
+        except service.UserError as e:
+            yield _line({"type": "error", "message": str(e)})
+            return
+        except Exception:
+            log.exception("design generation failed")
+            yield _line({"type": "error", "message": FAILURE})
+            return
+        yield _line({"type": "done", "project": project})
+
+    resp = StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+    return _with_cookie(resp, fresh, request)
+
+
+async def list_projects(request: Request) -> Response:
+    owner, fresh = _owner(request)
+    rows = await run_in_threadpool(_read_json, _dir("owners") / f"{owner}.json", [])
+    return _with_cookie(JSONResponse({"projects": rows[:40]}, headers={"Cache-Control": "no-store"}), fresh, request)
+
+
+async def get_project(request: Request) -> Response:
+    owner, fresh = _owner(request)
+    pid = request.path_params["pid"]
+    rec = None
+    if store.valid_id(pid):
+        rec = await run_in_threadpool(_read_json, _dir("designs") / f"{pid}.json", None)
+    if not rec or rec.get("owner") != owner:
+        return _with_cookie(JSONResponse({"error": "이 브라우저에서 저장한 설계를 찾을 수 없어요."}, 404), fresh, request)
+    rec.pop("owner", None)
+    return _with_cookie(JSONResponse({"project": rec}, headers={"Cache-Control": "no-store"}), fresh, request)
+
+
+async def settings(request: Request) -> Response:
+    """formlab 화면이 처음에 읽는 공개 설정. 서버에 따로 둔 값이 없으면 화면 기본값(content.ts)을 쓴다."""
+    return JSONResponse({"values": {}})
+
+
+# ---------------------------------------------------------------- 화면 (frontend/dist)
+NOT_BUILT = """<!doctype html><meta charset="utf-8"><title>Formlab</title>
+<p style="font:16px sans-serif;margin:40px">화면이 아직 빌드되지 않았어요.
+<code>cd frontend &amp;&amp; npm install &amp;&amp; npm run build</code> 후 다시 열어 주세요.
+개발 중이면 <code>npm run dev</code> 로 <a href="http://localhost:5173">localhost:5173</a> 을 여세요.</p>"""
+
+
+async def index(request: Request) -> Response:
+    page = DIST / "index.html"
+    if not page.exists():
+        return HTMLResponse(NOT_BUILT, status_code=503)
+    return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+def _root_file(name: str) -> Route:
+    async def serve(request: Request) -> Response:
+        p = DIST / name
+        return FileResponse(p) if p.exists() else Response(status_code=404)
+    return Route(f"/{name}", serve)
+
+
+def make_app() -> Starlette:
+    routes = [
+        Route("/api/designs/generate", generate, methods=["POST"]),
+        Route("/api/designs/projects", list_projects),
+        Route("/api/designs/projects/{pid}", get_project),
+        Route("/api/settings", settings),
+        Route("/", index),
+        Mount("/assets", app=StaticFiles(directory=DIST / "assets", check_dir=False), name="assets"),
+        _root_file("favicon.svg"),
+        Mount("/", app=engine_app),        # 엔진 웹 앱: /api/p/…, /api/health, /p/ID, /static/…
+    ]
+    return Starlette(routes=routes)
+
+
+app = make_app()

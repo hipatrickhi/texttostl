@@ -89,6 +89,9 @@ class Engine:
     # True 면 execute 가 자기 소유 노드를 매번 전부 다시 계산한다는 뜻.
     # 성공 후 남은 stale 표시를 지운다 (바뀐 값이 없어 패치가 비어도 "확인 완료").
     recomputes_all = False
+    # 다른 엔진이 쓰는 노드 중 이 엔진이 읽는 종류. E0 는 이 종류가 이 엔진의 마지막 실행 뒤에 바뀌면 다시 돌린다
+    # (예: E7 의 Placement 가 생기면 E5 가 전선 길이를 다시 잰다).
+    inputs: tuple[str, ...] = ()
 
     def run(self, task: Task) -> RunResult:
         self._tool_calls = 0

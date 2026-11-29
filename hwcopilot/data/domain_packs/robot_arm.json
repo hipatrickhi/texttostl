@@ -2,7 +2,7 @@
   "id": "robot_arm",
   "name": "로봇팔",
   "keywords": ["로봇팔", "로봇 팔", "매니퓰레이터", "그리퍼", "집게", "robot arm", "gripper", "manipulator"],
-  "typical": {"min_cost_krw": 80000, "parts_lead_days": 4, "build_days": 14},
+  "typical": {"min_cost_krw": 80000, "domestic_lead_days": 2, "overseas_lead_days": 14, "build_days": 14},
   "requirements": [
     {"metric": "payload", "text": "들어 올릴 물체 질량", "unit": "kg", "default": 0.1, "tolerance": 0.02, "priority": "must", "verify_by": "test",
      "limit_max": 1.0, "limit_reason": "취미용 서보 로봇팔로 1 kg 이상은 관절 토크가 부족합니다."},
@@ -13,7 +13,7 @@
   "blocks": [
     {"role": "controller", "name": "제어 보드", "spec": {}},
     {"role": "servo", "name": "관절 서보", "spec": {"qty_from_metric": "dof"}, "satisfies": ["payload", "reach", "dof"]},
-    {"role": "frame", "name": "팔 링크·베이스", "spec": {}, "satisfies": ["reach"]}
+    {"role": "frame", "name": "팔 링크·베이스", "spec": {"custom": true}, "satisfies": ["reach"]}
   ],
   "physics_checks": ["joint_torque", "base_tipping"],
   "hazards": ["pinch_rotating"]

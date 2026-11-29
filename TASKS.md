@@ -14,18 +14,18 @@
 | Claude | E1 요구사항 | `hwcopilot/engines/e1_requirements.py` | ✅ 완료 |
 | Claude | E2 시스템 구성 | `hwcopilot/engines/e2_architecture.py` | ✅ 완료 |
 | 공통 (Claude가 기반 작성) | 프로젝트 그래프, 뷰 | `hwcopilot/graph/` | ✅ 완료 |
-| **팀원 A** | E3 부품 추천 | `hwcopilot/engines/e3_parts.py` | ⬜ |
-| **팀원 A** | E4 카탈로그·구매 | `hwcopilot/engines/e4_catalog.py`, `hwcopilot/data/catalog/` | ⬜ |
-| **팀원 B** | E5 배선 | `hwcopilot/engines/e5_wiring.py` | ⬜ |
-| **본인** | E6 Text-to-CAD | `hwcopilot/engines/e6_cad.py` | ⬜ |
-| **본인** | E7 배치·물리 검사 | `hwcopilot/engines/e7_layout.py` | ⬜ |
-| **본인** | E8 제작 경로 | `hwcopilot/engines/e8_manufacturing.py` | ⬜ |
-| **본인** | E9 조립 지침 | `hwcopilot/engines/e9_assembly.py` | ⬜ |
-| **본인** | E10 펌웨어·AI 모델 | `hwcopilot/engines/e10_firmware.py` | ⬜ |
-| **본인** | E11 한계·오차 분석 | `hwcopilot/engines/e11_analysis.py` | ⬜ |
-| **본인** | E12 연구 문서화 | `hwcopilot/engines/e12_docs.py` | ⬜ |
-| **본인** | E13 검증·출처 계층 | `hwcopilot/engines/e13_verify.py` | 🟡 최소 버전 있음 (확장 필요) |
-| **본인** | E14 안전·규정 | `hwcopilot/engines/e14_safety.py` | ⬜ |
+| **팀원 A** | E3 부품 추천 | `hwcopilot/engines/e3_parts.py` | ✅ 1차 (Claude) — 남은 일: 카탈로그 확장, 사이징 계수 검증 |
+| **팀원 A** | E4 카탈로그·구매 | `hwcopilot/engines/e4_catalog.py`, `hwcopilot/data/catalog/` | ✅ 1차 (Claude) — 남은 일: 견본 사양·가격을 데이터시트·실제 링크로 확인 |
+| **팀원 B** | E5 배선 | `hwcopilot/engines/e5_wiring.py` | ✅ 1차 (Claude) — 남은 일: 보드·모듈 핀 표 실물 확인, 보드 추가 |
+| **본인** | E6 Text-to-CAD | `hwcopilot/engines/e6_cad.py` | ✅ 1차 (템플릿 7종·커널 3종 `services/cad.py`, builtin 해석 커널 + build123d STEP·STL·3MF, 점 탐침·수정 루프, 원칙 9 구매 판정) — 남은 일: 판금 전개, 스냅핏, 실제 부품으로 출력 검증 |
+| **본인** | E7 배치·물리 검사 | `hwcopilot/engines/e7_layout.py` | ✅ 1차 (조립 트리·간섭·커넥터 여유 `services/layout.py`, 질량·전도·토크·추력·부력·관절 `services/physics.py`) — 남은 일: 로봇팔·드론 실제 기구 배치 (지금은 근사) |
+| **본인** | E8 제작 경로 | `hwcopilot/engines/e8_manufacturing.py` | ✅ 1차 (공정 판정·공정별 검사 `services/mfg.py`, 규칙표 `data/mfg/`, DXF·도면, 업체·메이크올 안내) — 남은 일: 슬라이서 실측, DWG 변환, 판금 |
+| **본인** | E9 조립 지침 | `hwcopilot/engines/e9_assembly.py` | ✅ 1차 (단계 DAG·그림·직렬 로그 판정 `services/steps.py`, 템플릿 `data/assembly/steps.json`, CLI `step`) — 남은 일: 사진 판독(보조), 단계 그림 3D 선화 |
+| **본인** | E10 펌웨어·AI 모델 | `hwcopilot/engines/e10_firmware.py` | ✅ 1차 (Claude) — 전체 테스트 218 통과·3 건너뜀 (2026-11-29). 실제 컴파일은 arduino-cli/pio 가 없는 PC 에서 '검사 못 함' |
+| **본인** | E11 한계·오차 분석 | `hwcopilot/engines/e11_analysis.py` | ✅ 완료 (GUM 불확도 전파·판정 규칙·보완 실험 계획 `services/uncertainty.py`, 도구·센서 표 `data/research/uncertainty.json`) |
+| **본인** | E12 연구 문서화 | `hwcopilot/engines/e12_docs.py` | ✅ 완료 (연구일지·AI 사용 내역서·보고서 골격·체크리스트·재현 패키지 `services/docs.py`, 본문은 쓰지 않음) |
+| **본인** | E13 검증·출처 계층 | `hwcopilot/engines/e13_verify.py` | ✅ 완료 (Evidence 검사, 추정 전파, AI용 반려 사유, update/remove 되돌리기) |
+| **본인** | E14 안전·규정 | `hwcopilot/engines/e14_safety.py` | ✅ 완료 (위험 규칙표 `data/safety/hazards.json`, 220 V 차단 규칙, 보호자·지도교사 확인, 단계 잠금 `services/safety.py`) |
 
 파일 이름은 위 표 그대로 만들어 주세요. E0가 이름으로 엔진을 찾습니다. 파일 끝에 `ENGINE = <엔진 클래스>`를 두면 자동으로 연결되고, 파일이 없으면 그 단계는 "미구현"으로 표시됩니다.
 

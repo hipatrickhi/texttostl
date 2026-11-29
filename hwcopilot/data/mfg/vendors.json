@@ -1,0 +1,38 @@
+{
+  "_comment": "개인이 소량 주문할 수 있는 국내외 가공 경로 (조사 보고서 '수량 1개부터 받는 국내 서비스' 표, 2026-11-29 기준). 확인하지 못한 조건은 unknown 에 적는다. 주문 API·견적 위젯은 없으므로 통합은 파일 묶음 + 업체 업로드 페이지 딥링크다.",
+  "vendors": [
+    {"id": "baro_order", "name": "바로발주", "url": "https://www.baro-order.com/",
+     "processes": ["cnc", "laser", "sheet", "fdm", "sla"], "files": ["step", "stl", "dwg", "dxf", "pdf"],
+     "min_qty": 1, "payment": "원화 계좌이체·카드, 개인은 현금영수증", "lead": "출고 후 택배 1~2영업일",
+     "notes": "실시간 자동 견적은 3축 CNC와 2D 도면 범위, 그 밖은 3영업시간 내 사람 견적", "domestic": true},
+    {"id": "devicemart_maker", "name": "디바이스마트 메이커 서비스", "url": "https://www.devicemart.co.kr/goods/maker?custom=al_profile",
+     "processes": ["cnc", "laser", "profile"], "files": ["dwg"], "min_qty": 1, "payment": "견적 양식, 사업자번호 요구 없음",
+     "lead": "프로파일 제작 1~3일", "notes": "도면은 1:1 2D DWG(AutoCAD 2012 이하)만 받으므로 DXF→DWG 변환이 필요합니다. 단순 레이저는 철·스테인리스 10 mm·알루미늄 4 mm까지", "domestic": true,
+     "needs_conversion": {"dxf": "dwg"}},
+    {"id": "jlccnc", "name": "JLCCNC (한국어 사이트)", "url": "https://jlccnc.com/kr",
+     "processes": ["cnc", "sheet"], "files": ["step", "pdf", "dwg", "dxf"], "min_qty": 1, "payment": "PayPal·카드 (CNC 5달러·판금 0.40달러부터)",
+     "lead": "생산 CNC 3일·판금 2일 + 해외 배송", "notes": "중국 발송", "unknown": "한국까지의 운송비·통관", "domestic": false},
+    {"id": "jlc3dp", "name": "JLC3DP", "url": "https://jlc3dp.com/help/article/3D-Printing-Design-Guideline",
+     "processes": ["sla", "sls_mjf", "fdm"], "files": ["stl", "step", "obj", "3mf"], "min_qty": 1, "payment": "0.30달러부터",
+     "lead": "2일부터 + 해외 배송", "notes": "학생 프린터로 못 뽑는 나일론 분말·PA12-CF·ASA 출력", "domestic": false},
+    {"id": "pcbway", "name": "PCBWay", "url": "https://www.pcbway.com/rapid-prototyping/cnc-faq.html",
+     "processes": ["cnc", "fdm", "sla", "sls_mjf", "sheet"], "files": ["step"], "min_qty": 1, "payment": "최소 주문액 25달러",
+     "lead": "프린팅 1~2일부터 + 해외 배송", "notes": "메시(STL)는 CNC·판금 견적 불가, 관세는 구매자 부담", "domestic": false}
+  ],
+  "makerspace": {"name": "메이크올 메이커스페이스 찾기", "url": "https://www.makeall.com/home/kor/maker/find/index.do?menuPos=1",
+                 "processes": ["fdm", "laser"],
+                 "notes": "127개 공간을 지역·이용료·장비로 검색. 레이저 커터·3D 프린터 예약은 공간의 안전·장비 교육 후 승인. 이용 자격(나이)은 공간마다 다르니 미리 확인하세요."},
+  "checklists": {
+    "cnc": ["단일 몸체 STEP 과 같은 이름의 PDF(또는 SVG→PDF) 도면을 함께 올린다",
+            "주문 양식에서 재질·표면 처리·수량·나사 옵션을 고른다 (나사는 모델에 넣지 않고 도면에 표기)",
+            "결제 전 검토(엔지니어 확인)를 선택한다",
+            "엔지니어 질문에 빨리 답한다"],
+    "laser": ["DXF 는 1:1 mm, 파일당 부품 하나, 단일 레이어", "윤곽이 모두 닫혀 있고 중복 선이 없다",
+              "글자는 외곽선으로 바꾼다 (편집 가능한 글자 금지)", "치수선·표제란은 넣지 않는다", "재질과 두께를 주문서에 적는다"],
+    "fdm": ["STL 또는 3MF 를 올린다", "재질(PLA/PETG)과 채움 비율을 적는다", "수량과 색을 적는다"],
+    "sla": ["STL 또는 3MF 를 올린다", "속 빈 부품은 배출 구멍이 있는지 확인한다"],
+    "sls_mjf": ["STL·STEP 을 올린다", "재질(PA12 등)과 표면 처리를 고른다"],
+    "profile": ["규격(예: 2020)과 길이 목록을 적는다 (최소 50 mm)", "전용 브래킷·T너트를 함께 주문한다"]
+  },
+  "rejection_reasons": ["열린 윤곽", "중복 선", "편집 가능한 글자", "다중 몸체 파일", "모델링된 나사", "절곡선에 너무 가까운 형상", "CNC·판금에 STL 제출"]
+}

@@ -1,0 +1,15 @@
+{
+  "_source": "조사 보고서 '엣지 ML' 절. 나노급 검출기 추론 시간, 모두 제조사 자체 측정이고 전·후처리와 카메라 캡처를 뺀 값이라 실제 프레임률은 더 낮다. (Espressif 워크숍, Ultralytics Raspberry Pi·Jetson 가이드)",
+  "data_grade": "manufacturer",
+  "license_note": "Ultralytics YOLO 코드·가중치는 AGPL-3.0이며 SaaS·비공개 소프트웨어·하드웨어 내장에는 Enterprise 라이선스가 필요하다. 라이선스 위험이 낮은 스택: LiteRT, ONNX Runtime, NCNN, RF-DETR, ESP-DL (Apache·MIT·BSD).",
+  "tiers": [
+    {"id": "esp32_s3", "name": "ESP32-S3", "detect_s_per_frame": [7.7, 26.0],
+     "recommend": "YOLO 대신 이미지 분류나 FOMO류 경량 모델"},
+    {"id": "esp32_p4", "name": "ESP32-P4", "detect_s_per_frame": [0.55, 2.5],
+     "recommend": "느린 검출(초당 1프레임 미만)이면 가능"},
+    {"id": "raspberry_pi_5", "name": "Raspberry Pi 5 (CPU)", "detect_s_per_frame": [0.067, 0.067],
+     "recommend": "초당 수 프레임 검출"},
+    {"id": "jetson_orin_nano_super", "name": "Jetson Orin Nano Super", "detect_s_per_frame": [0.0046, 0.0046],
+     "recommend": "실시간 검출"}
+  ]
+}

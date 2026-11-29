@@ -1,0 +1,3414 @@
+{
+ "_about": "E3 개발용 견본 카탈로그 (E4 담당 팀원 A가 교체·확장). 조사 보고서 원칙: 닫힌 카탈로그, 정규 부품(제조사+MPN) 또는 범용 부품 클래스(HC-SR04·SG90처럼 MPN 없는 모듈), 판매처별 Offer 분리, 크롤링 금지, 국내 재고 우선.",
+ "_warning": "모든 사양·가격은 Claude가 일반 지식으로 적은 추정값이다 (data_grade=estimate). 데이터시트 쪽 번호가 붙은 Evidence 로 확인하기 전까지 '추정'으로 표시된다. 가격은 견적이 아니라 범위이고, 구매 링크(url)는 사람이 확인해 채워야 한다.",
+ "version": "0.1-seed",
+ "parts": [
+  {
+   "id": "cat:mcu/arduino_uno_r3",
+   "kind": "canonical",
+   "maker": "Arduino",
+   "mpn": "A000066",
+   "name": "Arduino Uno R3",
+   "roles": [
+    "controller"
+   ],
+   "tags": {},
+   "specs": {
+    "logic_v": 5.0,
+    "accepts_5v_rail": true,
+    "i_typ_a": 0.05,
+    "wifi": false,
+    "pwm_pins": 6,
+    "adc_pins": 6,
+    "i2c_buses": 1
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.75,
+     "v_max": 5.25,
+     "pin": "5V"
+    },
+    {
+     "kind": "I2C",
+     "logic_v": 5.0
+    }
+   ],
+   "mech": {
+    "mass_g": 25,
+    "envelope_mm": [
+     68.6,
+     53.4,
+     15
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -20.3,
+       -24.2,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 3.2,
+      "id": "arduino_uno_r3.mf1"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -19.0,
+       24.0,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 3.2,
+      "id": "arduino_uno_r3.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       31.8,
+       -19.1,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 3.2,
+      "id": "arduino_uno_r3.mf3"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       31.8,
+       8.8,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 3.2,
+      "id": "arduino_uno_r3.mf4"
+     },
+     {
+      "kind": "connector",
+      "name": "USB-B",
+      "pos": [
+       -34.3,
+       11.0,
+       6
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 25,
+      "id": "arduino_uno_r3.mf5"
+     },
+     {
+      "kind": "connector",
+      "name": "DC 잭",
+      "pos": [
+       -34.3,
+       -19.0,
+       6
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 20,
+      "id": "arduino_uno_r3.mf6"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      30000,
+      45000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:mcu/esp32_devkitc",
+   "kind": "canonical",
+   "maker": "Espressif",
+   "mpn": "ESP32-DevKitC-32E",
+   "name": "ESP32-DevKitC",
+   "roles": [
+    "controller"
+   ],
+   "tags": {},
+   "specs": {
+    "logic_v": 3.3,
+    "accepts_5v_rail": true,
+    "i_typ_a": 0.12,
+    "wifi": true,
+    "adc2_conflicts_wifi": true,
+    "pwm_pins": 16,
+    "adc_pins": 15,
+    "i2c_buses": 2
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.75,
+     "v_max": 5.25,
+     "pin": "5V"
+    },
+    {
+     "kind": "I2C",
+     "logic_v": 3.3
+    }
+   ],
+   "mech": {
+    "mass_g": 10,
+    "envelope_mm": [
+     54,
+     28,
+     13
+    ],
+    "features": [
+     {
+      "kind": "connector",
+      "name": "USB",
+      "pos": [
+       -27.0,
+       0,
+       4
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 20,
+      "id": "esp32_devkitc.mf1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      12000,
+      20000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:mcu/rpi_pico",
+   "kind": "canonical",
+   "maker": "Raspberry Pi",
+   "mpn": "SC0915",
+   "name": "Raspberry Pi Pico",
+   "roles": [
+    "controller"
+   ],
+   "tags": {},
+   "specs": {
+    "logic_v": 3.3,
+    "accepts_5v_rail": true,
+    "i_typ_a": 0.03,
+    "wifi": false,
+    "pwm_pins": 16,
+    "adc_pins": 3,
+    "i2c_buses": 2
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 1.8,
+     "v_max": 5.5,
+     "pin": "VSYS"
+    },
+    {
+     "kind": "I2C",
+     "logic_v": 3.3
+    }
+   ],
+   "mech": {
+    "mass_g": 3,
+    "envelope_mm": [
+     51,
+     21,
+     4
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -23.5,
+       -5.7,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 2.1,
+      "id": "rpi_pico.mf1"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -23.5,
+       5.7,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 2.1,
+      "id": "rpi_pico.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       23.5,
+       -5.7,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 2.1,
+      "id": "rpi_pico.mf3"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       23.5,
+       5.7,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 2.1,
+      "id": "rpi_pico.mf4"
+     },
+     {
+      "kind": "connector",
+      "name": "micro-USB",
+      "pos": [
+       -25.5,
+       0,
+       2
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 20,
+      "id": "rpi_pico.mf5"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      6000,
+      9000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:motor/tt_1_48",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "TT 기어모터 1:48 (노란색)",
+   "roles": [
+    "drive_motor"
+   ],
+   "tags": {
+    "family": "tt"
+   },
+   "specs": {
+    "v_min": 3.0,
+    "v_max": 6.0,
+    "v_nom": 6.0,
+    "no_load_rpm": 200,
+    "stall_torque_kgcm": 0.8,
+    "stall_a": 1.5,
+    "run_a": 0.25
+   },
+   "interfaces": [
+    {
+     "kind": "MOTOR_DC",
+     "v_min": 3.0,
+     "v_max": 6.0,
+     "i_peak_a": 1.5
+    }
+   ],
+   "mech": {
+    "mass_g": 30,
+    "envelope_mm": [
+     70,
+     22,
+     19
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       9.0,
+       -11.0,
+       4.0
+      ],
+      "axis": [
+       0,
+       1,
+       0
+      ],
+      "dia_mm": 3.0,
+      "id": "tt_1_48.mf3"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       26.5,
+       -11.0,
+       14.5
+      ],
+      "axis": [
+       0,
+       1,
+       0
+      ],
+      "dia_mm": 3.0,
+      "id": "tt_1_48.mf4"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -23.5,
+       11.0,
+       9.5
+      ],
+      "axis": [
+       0,
+       1,
+       0
+      ],
+      "dia_mm": 5.4,
+      "len_mm": 7.5,
+      "id": "tt_1_48.shaft1"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -23.5,
+       -11.0,
+       9.5
+      ],
+      "axis": [
+       0,
+       -1,
+       0
+      ],
+      "dia_mm": 5.4,
+      "len_mm": 7.5,
+      "id": "tt_1_48.shaft2"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      1500,
+      3000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:motor/n20_6v_200",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "N20 기어모터 6V 200rpm",
+   "roles": [
+    "drive_motor"
+   ],
+   "tags": {
+    "family": "n20"
+   },
+   "specs": {
+    "v_min": 3.0,
+    "v_max": 6.0,
+    "v_nom": 6.0,
+    "no_load_rpm": 200,
+    "stall_torque_kgcm": 1.5,
+    "stall_a": 0.6,
+    "run_a": 0.1
+   },
+   "interfaces": [
+    {
+     "kind": "MOTOR_DC",
+     "v_min": 3.0,
+     "v_max": 6.0,
+     "i_peak_a": 0.6
+    }
+   ],
+   "mech": {
+    "mass_g": 10,
+    "envelope_mm": [
+     34,
+     12,
+     10
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -17.0,
+       0,
+       10.5
+      ],
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "dia_mm": 1.6,
+      "id": "n20_6v_200.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -17.0,
+       0,
+       1.5
+      ],
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "dia_mm": 1.6,
+      "id": "n20_6v_200.mf3"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -17.0,
+       0,
+       6.0
+      ],
+      "axis": [
+       -1,
+       0,
+       0
+      ],
+      "dia_mm": 3.0,
+      "len_mm": 10.0,
+      "id": "n20_6v_200.shaft1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      4000,
+      8000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:motor/jga25_370_12v_170",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "JGA25-370 기어모터 12V 170rpm",
+   "roles": [
+    "drive_motor"
+   ],
+   "tags": {
+    "family": "jga25"
+   },
+   "specs": {
+    "v_min": 6.0,
+    "v_max": 12.0,
+    "v_nom": 12.0,
+    "no_load_rpm": 170,
+    "stall_torque_kgcm": 5.0,
+    "stall_a": 2.2,
+    "run_a": 0.4
+   },
+   "interfaces": [
+    {
+     "kind": "MOTOR_DC",
+     "v_min": 6.0,
+     "v_max": 12.0,
+     "i_peak_a": 2.2
+    }
+   ],
+   "mech": {
+    "mass_g": 95,
+    "envelope_mm": [
+     70,
+     25,
+     25
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -35.0,
+       8.5,
+       12.5
+      ],
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "dia_mm": 3.0,
+      "id": "jga25_370_12v_170.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -35.0,
+       -8.5,
+       12.5
+      ],
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "dia_mm": 3.0,
+      "id": "jga25_370_12v_170.mf3"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -35.0,
+       0,
+       12.5
+      ],
+      "axis": [
+       -1,
+       0,
+       0
+      ],
+      "dia_mm": 4.0,
+      "len_mm": 12.0,
+      "id": "jga25_370_12v_170.shaft1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      10000,
+      18000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:motor/jga25_370_12v_300",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "JGA25-370 기어모터 12V 300rpm",
+   "roles": [
+    "drive_motor"
+   ],
+   "tags": {
+    "family": "jga25"
+   },
+   "specs": {
+    "v_min": 6.0,
+    "v_max": 12.0,
+    "v_nom": 12.0,
+    "no_load_rpm": 300,
+    "stall_torque_kgcm": 3.0,
+    "stall_a": 2.2,
+    "run_a": 0.4
+   },
+   "interfaces": [
+    {
+     "kind": "MOTOR_DC",
+     "v_min": 6.0,
+     "v_max": 12.0,
+     "i_peak_a": 2.2
+    }
+   ],
+   "mech": {
+    "mass_g": 95,
+    "envelope_mm": [
+     70,
+     25,
+     25
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -35.0,
+       8.5,
+       12.5
+      ],
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "dia_mm": 3.0,
+      "id": "jga25_370_12v_300.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -35.0,
+       -8.5,
+       12.5
+      ],
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "dia_mm": 3.0,
+      "id": "jga25_370_12v_300.mf3"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -35.0,
+       0,
+       12.5
+      ],
+      "axis": [
+       -1,
+       0,
+       0
+      ],
+      "dia_mm": 4.0,
+      "len_mm": 12.0,
+      "id": "jga25_370_12v_300.shaft1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      10000,
+      18000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:driver/tb6612fng_module",
+   "kind": "canonical",
+   "maker": "Toshiba",
+   "mpn": "TB6612FNG",
+   "name": "TB6612FNG 모터 드라이버 모듈",
+   "roles": [
+    "motor_driver"
+   ],
+   "tags": {},
+   "specs": {
+    "vm_min": 4.5,
+    "vm_max": 13.5,
+    "logic_min": 2.7,
+    "logic_max": 5.5,
+    "channels": 2,
+    "i_cont_a": 1.2,
+    "i_peak_a": 3.2,
+    "drop_v": 0.5
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.5,
+     "v_max": 13.5,
+     "pin": "VM"
+    },
+    {
+     "kind": "DIGITAL_IN",
+     "v_min": 2.7,
+     "v_max": 5.5
+    }
+   ],
+   "mech": {
+    "mass_g": 3,
+    "envelope_mm": [
+     20,
+     20,
+     4
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      3000,
+      6000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:driver/drv8833_module",
+   "kind": "canonical",
+   "maker": "Texas Instruments",
+   "mpn": "DRV8833",
+   "name": "DRV8833 모터 드라이버 모듈",
+   "roles": [
+    "motor_driver"
+   ],
+   "tags": {},
+   "specs": {
+    "vm_min": 2.7,
+    "vm_max": 10.8,
+    "logic_min": 2.7,
+    "logic_max": 5.5,
+    "channels": 2,
+    "i_cont_a": 1.5,
+    "i_peak_a": 2.0,
+    "drop_v": 0.4
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 2.7,
+     "v_max": 10.8,
+     "pin": "VM"
+    },
+    {
+     "kind": "DIGITAL_IN",
+     "v_min": 2.7,
+     "v_max": 5.5
+    }
+   ],
+   "mech": {
+    "mass_g": 2,
+    "envelope_mm": [
+     18,
+     16,
+     4
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      2000,
+      4000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:driver/l298n_module",
+   "kind": "canonical",
+   "maker": "STMicroelectronics",
+   "mpn": "L298N",
+   "name": "L298N 모터 드라이버 모듈",
+   "roles": [
+    "motor_driver"
+   ],
+   "tags": {},
+   "specs": {
+    "vm_min": 5.0,
+    "vm_max": 35.0,
+    "logic_min": 3.3,
+    "logic_max": 5.0,
+    "channels": 2,
+    "i_cont_a": 2.0,
+    "i_peak_a": 3.0,
+    "drop_v": 2.0
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 5.0,
+     "v_max": 35.0,
+     "pin": "12V"
+    },
+    {
+     "kind": "DIGITAL_IN",
+     "v_min": 3.3,
+     "v_max": 5.0
+    }
+   ],
+   "mech": {
+    "mass_g": 30,
+    "envelope_mm": [
+     43,
+     43,
+     27
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      3000,
+      6000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:servo/sg90",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "SG90 마이크로 서보",
+   "roles": [
+    "servo"
+   ],
+   "tags": {},
+   "specs": {
+    "v_min": 4.8,
+    "v_max": 6.0,
+    "torque_kgcm": {
+     "4.8": 1.8,
+     "6.0": 2.2
+    },
+    "stall_a": 0.65,
+    "run_a": 0.25
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.8,
+     "v_max": 6.0,
+     "i_peak_a": 0.65
+    },
+    {
+     "kind": "PWM_SERVO",
+     "logic_v_min": 3.0
+    }
+   ],
+   "mech": {
+    "mass_g": 9,
+    "envelope_mm": [
+     23,
+     12.2,
+     29
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -13.9,
+       0,
+       15.9
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 2.0,
+      "id": "sg90.mf1"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       13.9,
+       0,
+       15.9
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 2.0,
+      "id": "sg90.mf2"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -5.9,
+       0,
+       29.0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.8,
+      "len_mm": 3.0,
+      "id": "sg90.shaft1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      2000,
+      4000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:servo/mg996r",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "MG996R 서보",
+   "roles": [
+    "servo"
+   ],
+   "tags": {},
+   "specs": {
+    "v_min": 4.8,
+    "v_max": 7.2,
+    "torque_kgcm": {
+     "4.8": 9.4,
+     "6.0": 11.0
+    },
+    "stall_a": 2.5,
+    "run_a": 0.9
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.8,
+     "v_max": 7.2,
+     "i_peak_a": 2.5
+    },
+    {
+     "kind": "PWM_SERVO",
+     "logic_v_min": 3.0
+    }
+   ],
+   "mech": {
+    "mass_g": 55,
+    "envelope_mm": [
+     40.7,
+     19.7,
+     42.9
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -24.75,
+       -5.0,
+       28.6
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "mg996r.mf1"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -24.75,
+       5.0,
+       28.6
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "mg996r.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       24.75,
+       -5.0,
+       28.6
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "mg996r.mf3"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       24.75,
+       5.0,
+       28.6
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "mg996r.mf4"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -10.2,
+       0,
+       42.9
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 5.8,
+      "len_mm": 4.0,
+      "id": "mg996r.shaft1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      6000,
+      12000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:servo/ds3218",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "DS3218 20kg 서보",
+   "roles": [
+    "servo"
+   ],
+   "tags": {},
+   "specs": {
+    "v_min": 4.8,
+    "v_max": 6.8,
+    "torque_kgcm": {
+     "5.0": 19.0,
+     "6.8": 21.5
+    },
+    "stall_a": 3.0,
+    "run_a": 1.0
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.8,
+     "v_max": 6.8,
+     "i_peak_a": 3.0
+    },
+    {
+     "kind": "PWM_SERVO",
+     "logic_v_min": 3.0
+    }
+   ],
+   "mech": {
+    "mass_g": 60,
+    "envelope_mm": [
+     40,
+     20,
+     40.5
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -24.5,
+       -5.0,
+       28.0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "ds3218.mf1"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -24.5,
+       5.0,
+       28.0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "ds3218.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       24.5,
+       -5.0,
+       28.0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "ds3218.mf3"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       24.5,
+       5.0,
+       28.0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 4.5,
+      "id": "ds3218.mf4"
+     },
+     {
+      "kind": "shaft",
+      "pos": [
+       -10.0,
+       0,
+       40.5
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 5.8,
+      "len_mm": 4.0,
+      "id": "ds3218.shaft1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      15000,
+      25000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:batt/aa_nimh_4",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "AA 니켈수소 4개 + 홀더 (4.8 V 2000 mAh)",
+   "roles": [
+    "power_source"
+   ],
+   "tags": {
+    "chemistry": "nimh"
+   },
+   "specs": {
+    "v_nom": 4.8,
+    "v_min": 4.0,
+    "v_max": 5.6,
+    "capacity_mah": 2000,
+    "max_a": 3.0,
+    "cells": 4
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_OUT",
+     "v_min": 4.0,
+     "v_max": 5.6,
+     "i_max": 3.0
+    }
+   ],
+   "mech": {
+    "mass_g": 120,
+    "envelope_mm": [
+     62,
+     58,
+     15
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      12000,
+      20000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:batt/li18650_2s_bms",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "18650 리튬이온 2S 팩 (BMS 포함, 7.4 V 2600 mAh)",
+   "roles": [
+    "power_source"
+   ],
+   "tags": {
+    "chemistry": "li_ion"
+   },
+   "specs": {
+    "v_nom": 7.4,
+    "v_min": 6.0,
+    "v_max": 8.4,
+    "capacity_mah": 2600,
+    "max_a": 5.0,
+    "cells": 2
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_OUT",
+     "v_min": 6.0,
+     "v_max": 8.4,
+     "i_max": 5.0
+    }
+   ],
+   "mech": {
+    "mass_g": 100,
+    "envelope_mm": [
+     70,
+     37,
+     19
+    ],
+    "features": [
+     {
+      "kind": "connector",
+      "name": "출력선",
+      "pos": [
+       -35,
+       0,
+       9.5
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 30,
+      "id": "li18650_2s_bms.mf1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      15000,
+      25000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:batt/lipo_2s_1000",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "LiPo 2S 1000 mAh 20C",
+   "roles": [
+    "power_source"
+   ],
+   "tags": {
+    "chemistry": "lipo"
+   },
+   "specs": {
+    "v_nom": 7.4,
+    "v_min": 6.6,
+    "v_max": 8.4,
+    "capacity_mah": 1000,
+    "max_a": 20.0,
+    "cells": 2
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_OUT",
+     "v_min": 6.6,
+     "v_max": 8.4,
+     "i_max": 20.0
+    }
+   ],
+   "mech": {
+    "mass_g": 65,
+    "envelope_mm": [
+     70,
+     35,
+     14
+    ],
+    "features": [
+     {
+      "kind": "connector",
+      "name": "XT30 + 밸런스",
+      "pos": [
+       -35,
+       0,
+       7
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 40,
+      "id": "lipo_2s_1000.mf1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      12000,
+      18000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:batt/lipo_3s_2200",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "LiPo 3S 2200 mAh 25C",
+   "roles": [
+    "power_source"
+   ],
+   "tags": {
+    "chemistry": "lipo"
+   },
+   "specs": {
+    "v_nom": 11.1,
+    "v_min": 9.9,
+    "v_max": 12.6,
+    "capacity_mah": 2200,
+    "max_a": 55.0,
+    "cells": 3
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_OUT",
+     "v_min": 9.9,
+     "v_max": 12.6,
+     "i_max": 55.0
+    }
+   ],
+   "mech": {
+    "mass_g": 180,
+    "envelope_mm": [
+     105,
+     34,
+     25
+    ],
+    "features": [
+     {
+      "kind": "connector",
+      "name": "XT60 + 밸런스",
+      "pos": [
+       -52.5,
+       0,
+       12.5
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 40,
+      "id": "lipo_3s_2200.mf1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      25000,
+      40000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:batt/lipo_4s_1500",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "LiPo 4S 1500 mAh 75C",
+   "roles": [
+    "power_source"
+   ],
+   "tags": {
+    "chemistry": "lipo"
+   },
+   "specs": {
+    "v_nom": 14.8,
+    "v_min": 13.2,
+    "v_max": 16.8,
+    "capacity_mah": 1500,
+    "max_a": 112.0,
+    "cells": 4
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_OUT",
+     "v_min": 13.2,
+     "v_max": 16.8,
+     "i_max": 112.0
+    }
+   ],
+   "mech": {
+    "mass_g": 180,
+    "envelope_mm": [
+     75,
+     35,
+     35
+    ],
+    "features": [
+     {
+      "kind": "connector",
+      "name": "XT60 + 밸런스",
+      "pos": [
+       -37.5,
+       0,
+       17.5
+      ],
+      "exit_dir": [
+       -1,
+       0,
+       0
+      ],
+      "keepout_mm": 40,
+      "id": "lipo_4s_1500.mf1"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      35000,
+      50000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:reg/lm2596_module",
+   "kind": "canonical",
+   "maker": "Texas Instruments",
+   "mpn": "LM2596",
+   "name": "LM2596 강압 컨버터 모듈 (가변)",
+   "roles": [
+    "power_regulation",
+    "servo_power"
+   ],
+   "tags": {},
+   "specs": {
+    "vin_min": 4.5,
+    "vin_max": 40.0,
+    "vout_min": 1.25,
+    "vout_max": 35.0,
+    "i_cont_a": 2.0,
+    "i_peak_a": 3.0,
+    "dropout_v": 1.5
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.5,
+     "v_max": 40.0
+    },
+    {
+     "kind": "POWER_OUT",
+     "i_max": 2.0
+    }
+   ],
+   "mech": {
+    "mass_g": 12,
+    "envelope_mm": [
+     43,
+     21,
+     14
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      2000,
+      4000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:reg/mp1584_module",
+   "kind": "canonical",
+   "maker": "Monolithic Power Systems",
+   "mpn": "MP1584",
+   "name": "MP1584 소형 강압 모듈 (가변)",
+   "roles": [
+    "power_regulation",
+    "servo_power"
+   ],
+   "tags": {},
+   "specs": {
+    "vin_min": 4.5,
+    "vin_max": 28.0,
+    "vout_min": 0.8,
+    "vout_max": 20.0,
+    "i_cont_a": 2.0,
+    "i_peak_a": 3.0,
+    "dropout_v": 1.0
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.5,
+     "v_max": 28.0
+    },
+    {
+     "kind": "POWER_OUT",
+     "i_max": 2.0
+    }
+   ],
+   "mech": {
+    "mass_g": 4,
+    "envelope_mm": [
+     22,
+     17,
+     4
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      1500,
+      3000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:reg/xl4015_module",
+   "kind": "canonical",
+   "maker": "XLSEMI",
+   "mpn": "XL4015",
+   "name": "XL4015 5A 강압 모듈 (가변)",
+   "roles": [
+    "power_regulation",
+    "servo_power"
+   ],
+   "tags": {},
+   "specs": {
+    "vin_min": 8.0,
+    "vin_max": 36.0,
+    "vout_min": 1.25,
+    "vout_max": 32.0,
+    "i_cont_a": 4.0,
+    "i_peak_a": 5.0,
+    "dropout_v": 1.5
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 8.0,
+     "v_max": 36.0
+    },
+    {
+     "kind": "POWER_OUT",
+     "i_max": 4.0
+    }
+   ],
+   "mech": {
+    "mass_g": 20,
+    "envelope_mm": [
+     51,
+     26,
+     14
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      4000,
+      7000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:prot/fuse_switch_kit",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "인라인 퓨즈 홀더 + 블레이드 퓨즈 세트 + 전원 스위치",
+   "roles": [
+    "power_protection"
+   ],
+   "tags": {},
+   "specs": {
+    "fuse_ratings_a": [
+     3,
+     5,
+     10,
+     15,
+     20,
+     30
+    ],
+    "switch_max_a": 30
+   },
+   "interfaces": [],
+   "mech": {
+    "mass_g": 15
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      3000,
+      6000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:prot/midi_fuse_kit",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "대전류 퓨즈 홀더(MIDI형) + 퓨즈 세트 + XT60 스위치",
+   "roles": [
+    "power_protection"
+   ],
+   "tags": {},
+   "specs": {
+    "fuse_ratings_a": [
+     30,
+     40,
+     60,
+     80,
+     100
+    ],
+    "switch_max_a": 100
+   },
+   "interfaces": [],
+   "mech": {
+    "mass_g": 40
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      8000,
+      15000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/hc_sr04",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "HC-SR04 초음파 거리 센서",
+   "roles": [
+    "sensor_distance"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 4.5,
+    "supply_max": 5.5,
+    "out_logic_v": 5.0,
+    "i_a": 0.015,
+    "range_m": [
+     0.02,
+     4.0
+    ],
+    "bus": "gpio"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.5,
+     "v_max": 5.5
+    },
+    {
+     "kind": "ULTRASONIC",
+     "out_logic_v": 5.0
+    }
+   ],
+   "mech": {
+    "mass_g": 9,
+    "envelope_mm": [
+     45,
+     20,
+     15
+    ],
+    "features": [
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -21.0,
+       -8.5,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 1.8,
+      "id": "hc_sr04.mf1"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       -21.0,
+       8.5,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 1.8,
+      "id": "hc_sr04.mf2"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       21.0,
+       -8.5,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 1.8,
+      "id": "hc_sr04.mf3"
+     },
+     {
+      "kind": "mount_hole",
+      "pos": [
+       21.0,
+       8.5,
+       0
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "dia_mm": 1.8,
+      "id": "hc_sr04.mf4"
+     },
+     {
+      "kind": "connector",
+      "name": "핀 헤더 4핀",
+      "pos": [
+       0,
+       -10.0,
+       1.6
+      ],
+      "exit_dir": [
+       0,
+       -1,
+       0
+      ],
+      "keepout_mm": 15,
+      "id": "hc_sr04.mf5"
+     }
+    ],
+    "features_grade": "estimate",
+    "origin": "envelope_bottom_center_z_up"
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      1500,
+      3000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/vl53l0x_qwiic",
+   "kind": "canonical",
+   "maker": "STMicroelectronics",
+   "mpn": "VL53L0X",
+   "name": "VL53L0X ToF 거리 센서 (Qwiic/STEMMA QT 보드)",
+   "roles": [
+    "sensor_distance"
+   ],
+   "tags": {
+    "qwiic": true
+   },
+   "specs": {
+    "supply_min": 2.6,
+    "supply_max": 5.5,
+    "out_logic_v": 3.3,
+    "i_a": 0.02,
+    "range_m": [
+     0.03,
+     2.0
+    ],
+    "bus": "i2c",
+    "i2c_addr": [
+     41
+    ],
+    "i2c_addr_programmable": true
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 2.6,
+     "v_max": 5.5
+    },
+    {
+     "kind": "I2C",
+     "addresses": [
+      41
+     ],
+     "programmable": true
+    }
+   ],
+   "mech": {
+    "mass_g": 2,
+    "envelope_mm": [
+     25,
+     18,
+     3
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      8000,
+      16000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/tcrt5000_module",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "TCRT5000 적외선 라인 센서 모듈",
+   "roles": [
+    "sensor_line"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 3.3,
+    "supply_max": 5.0,
+    "out_follows_supply": true,
+    "i_a": 0.02,
+    "bus": "gpio"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 3.3,
+     "v_max": 5.0
+    },
+    {
+     "kind": "DIGITAL_OUT",
+     "follows_supply": true
+    }
+   ],
+   "mech": {
+    "mass_g": 3,
+    "envelope_mm": [
+     32,
+     14,
+     10
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      1000,
+      2000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/mpu6050_gy521",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "MPU-6050 IMU 모듈 (GY-521)",
+   "roles": [
+    "imu"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 3.3,
+    "supply_max": 5.0,
+    "out_logic_v": 3.3,
+    "i_a": 0.004,
+    "bus": "i2c",
+    "i2c_addr": [
+     104,
+     105
+    ]
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 3.3,
+     "v_max": 5.0
+    },
+    {
+     "kind": "I2C",
+     "addresses": [
+      104,
+      105
+     ]
+    }
+   ],
+   "mech": {
+    "mass_g": 2,
+    "envelope_mm": [
+     21,
+     16,
+     3
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      2500,
+      5000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/bno055_qwiic",
+   "kind": "canonical",
+   "maker": "Bosch",
+   "mpn": "BNO055",
+   "name": "BNO055 절대방위 IMU (STEMMA QT 보드)",
+   "roles": [
+    "imu"
+   ],
+   "tags": {
+    "qwiic": true
+   },
+   "specs": {
+    "supply_min": 3.3,
+    "supply_max": 5.0,
+    "out_logic_v": 3.3,
+    "i_a": 0.012,
+    "bus": "i2c",
+    "i2c_addr": [
+     40,
+     41
+    ]
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 3.3,
+     "v_max": 5.0
+    },
+    {
+     "kind": "I2C",
+     "addresses": [
+      40,
+      41
+     ]
+    }
+   ],
+   "mech": {
+    "mass_g": 3,
+    "envelope_mm": [
+     27,
+     20,
+     4
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      40000,
+      55000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/bme280_qwiic",
+   "kind": "canonical",
+   "maker": "Bosch",
+   "mpn": "BME280",
+   "name": "BME280 온습도·기압 센서 (STEMMA QT 보드)",
+   "roles": [
+    "sensor_env"
+   ],
+   "tags": {
+    "qwiic": true
+   },
+   "specs": {
+    "supply_min": 3.0,
+    "supply_max": 5.0,
+    "out_logic_v": 3.3,
+    "i_a": 0.001,
+    "bus": "i2c",
+    "i2c_addr": [
+     119,
+     118
+    ]
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 3.0,
+     "v_max": 5.0
+    },
+    {
+     "kind": "I2C",
+     "addresses": [
+      119,
+      118
+     ]
+    }
+   ],
+   "mech": {
+    "mass_g": 2,
+    "envelope_mm": [
+     25,
+     18,
+     3
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      15000,
+      25000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/bme280_3v3",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "BME280 모듈 (3.3 V 전용, 레귤레이터 없음)",
+   "roles": [
+    "sensor_env"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 1.8,
+    "supply_max": 3.6,
+    "out_logic_v": 3.3,
+    "i_a": 0.001,
+    "bus": "i2c",
+    "i2c_addr": [
+     118,
+     119
+    ]
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 1.8,
+     "v_max": 3.6
+    },
+    {
+     "kind": "I2C",
+     "addresses": [
+      118,
+      119
+     ]
+    }
+   ],
+   "mech": {
+    "mass_g": 1,
+    "envelope_mm": [
+     15,
+     11,
+     3
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      4000,
+      8000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/ds18b20_waterproof",
+   "kind": "canonical",
+   "maker": "Analog Devices (Maxim)",
+   "mpn": "DS18B20",
+   "name": "DS18B20 방수 온도 센서",
+   "roles": [
+    "sensor_temp"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 3.0,
+    "supply_max": 5.5,
+    "out_follows_supply": true,
+    "i_a": 0.0015,
+    "bus": "onewire"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 3.0,
+     "v_max": 5.5
+    },
+    {
+     "kind": "ONEWIRE"
+    }
+   ],
+   "mech": {
+    "mass_g": 20
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      3000,
+      6000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/ms5837_30ba",
+   "kind": "canonical",
+   "maker": "TE Connectivity",
+   "mpn": "MS5837-30BA",
+   "name": "MS5837-30BA 수압 센서 보드",
+   "roles": [
+    "sensor_pressure"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 2.5,
+    "supply_max": 5.5,
+    "out_logic_v": 3.3,
+    "i_a": 0.001,
+    "bus": "i2c",
+    "i2c_addr": [
+     118
+    ],
+    "max_depth_m": 300
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 2.5,
+     "v_max": 5.5
+    },
+    {
+     "kind": "I2C",
+     "addresses": [
+      118
+     ]
+    }
+   ],
+   "mech": {
+    "mass_g": 30
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "해외 직구 (링크 미확인)",
+     "domestic": false,
+     "lead_days": 14,
+     "price_krw": [
+      100000,
+      130000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:sensor/leak_probe",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "누수 감지 프로브 (디지털 출력)",
+   "roles": [
+    "leak_sensor"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 3.3,
+    "supply_max": 5.0,
+    "out_follows_supply": true,
+    "i_a": 0.005,
+    "bus": "gpio"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 3.3,
+     "v_max": 5.0
+    },
+    {
+     "kind": "DIGITAL_OUT",
+     "follows_supply": true
+    }
+   ],
+   "mech": {
+    "mass_g": 5
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      2000,
+      5000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:esc/blheli_30a",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "30A ESC (BLHeli_S, 2~4S, 단방향)",
+   "roles": [
+    "esc"
+   ],
+   "tags": {
+    "bidirectional": false
+   },
+   "specs": {
+    "cells_min": 2,
+    "cells_max": 4,
+    "i_cont_a": 30,
+    "bidirectional": false
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 6.6,
+     "v_max": 16.8
+    },
+    {
+     "kind": "PWM_ESC",
+     "logic_v_min": 3.0
+    }
+   ],
+   "mech": {
+    "mass_g": 25
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      15000,
+      25000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:esc/bidir_30a",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "양방향 30A ESC (추진기용, 2~6S)",
+   "roles": [
+    "esc"
+   ],
+   "tags": {
+    "bidirectional": true
+   },
+   "specs": {
+    "cells_min": 2,
+    "cells_max": 6,
+    "i_cont_a": 30,
+    "bidirectional": true
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 6.6,
+     "v_max": 25.2
+    },
+    {
+     "kind": "PWM_ESC",
+     "logic_v_min": 3.0
+    }
+   ],
+   "mech": {
+    "mass_g": 20
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "해외 직구 (링크 미확인)",
+     "domestic": false,
+     "lead_days": 14,
+     "price_krw": [
+      40000,
+      55000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:bldc/2306_2450kv",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "2306 2450KV 브러시리스 모터 (5인치 프롭)",
+   "roles": [
+    "bldc_motor"
+   ],
+   "tags": {
+    "frame": "5inch"
+   },
+   "specs": {
+    "cells_min": 3,
+    "cells_max": 4,
+    "thrust_g": {
+     "3": 750,
+     "4": 1100
+    },
+    "i_max_a": 30
+   },
+   "interfaces": [
+    {
+     "kind": "MOTOR_BLDC"
+    }
+   ],
+   "mech": {
+    "mass_g": 33
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      15000,
+      25000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:bldc/2212_920kv",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "2212 920KV 브러시리스 모터 (10인치 프롭)",
+   "roles": [
+    "bldc_motor"
+   ],
+   "tags": {
+    "frame": "f450"
+   },
+   "specs": {
+    "cells_min": 3,
+    "cells_max": 4,
+    "thrust_g": {
+     "3": 800,
+     "4": 1000
+    },
+    "i_max_a": 15
+   },
+   "interfaces": [
+    {
+     "kind": "MOTOR_BLDC"
+    }
+   ],
+   "mech": {
+    "mass_g": 55
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      12000,
+      20000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:thruster/t200",
+   "kind": "canonical",
+   "maker": "Blue Robotics",
+   "mpn": "T200",
+   "name": "T200 수중 추진기",
+   "roles": [
+    "thruster"
+   ],
+   "tags": {
+    "needs_bidirectional_esc": true
+   },
+   "specs": {
+    "cells_min": 2,
+    "cells_max": 5,
+    "thrust_kgf": {
+     "3": 3.0,
+     "4": 4.0
+    },
+    "i_max_a": 17
+   },
+   "interfaces": [
+    {
+     "kind": "MOTOR_BLDC"
+    }
+   ],
+   "mech": {
+    "mass_g": 344
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "해외 직구 (링크 미확인)",
+     "domestic": false,
+     "lead_days": 14,
+     "price_krw": [
+      250000,
+      300000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:comms/hc05",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "HC-05 블루투스 모듈",
+   "roles": [
+    "comms"
+   ],
+   "tags": {
+    "kind": "bluetooth"
+   },
+   "specs": {
+    "supply_min": 3.6,
+    "supply_max": 6.0,
+    "out_logic_v": 3.3,
+    "i_a": 0.04,
+    "bus": "uart"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 3.6,
+     "v_max": 6.0
+    },
+    {
+     "kind": "UART",
+     "logic_v": 3.3
+    }
+   ],
+   "mech": {
+    "mass_g": 4
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      5000,
+      9000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:comms/rc_receiver",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "2.4GHz RC 수신기 (조종기 별도)",
+   "roles": [
+    "comms"
+   ],
+   "tags": {
+    "kind": "rc_receiver"
+   },
+   "specs": {
+    "supply_min": 4.0,
+    "supply_max": 8.4,
+    "out_logic_v": 3.3,
+    "i_a": 0.05,
+    "bus": "pwm_or_sbus"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.0,
+     "v_max": 8.4
+    }
+   ],
+   "mech": {
+    "mass_g": 8
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      15000,
+      30000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:comms/max485",
+   "kind": "canonical",
+   "maker": "Analog Devices (Maxim)",
+   "mpn": "MAX485",
+   "name": "MAX485 RS-485 모듈 (유선 테더)",
+   "roles": [
+    "comms"
+   ],
+   "tags": {
+    "kind": "tether"
+   },
+   "specs": {
+    "supply_min": 4.75,
+    "supply_max": 5.25,
+    "out_logic_v": 5.0,
+    "i_a": 0.01,
+    "bus": "uart"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.75,
+     "v_max": 5.25
+    },
+    {
+     "kind": "UART",
+     "logic_v": 5.0
+    }
+   ],
+   "mech": {
+    "mass_g": 3
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      1000,
+      2000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:storage/microsd_module",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "microSD 카드 모듈 (레벨 변환 포함)",
+   "roles": [
+    "data_logger"
+   ],
+   "tags": {},
+   "specs": {
+    "supply_min": 4.5,
+    "supply_max": 5.5,
+    "out_logic_v": 3.3,
+    "i_a": 0.1,
+    "bus": "spi"
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.5,
+     "v_max": 5.5
+    },
+    {
+     "kind": "SPI"
+    }
+   ],
+   "mech": {
+    "mass_g": 3
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      1500,
+      3000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:chassis/2wd_acrylic",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "2WD 아크릴 차체 키트 (보조 바퀴 포함, TT 모터용)",
+   "roles": [
+    "chassis"
+   ],
+   "tags": {
+    "fits_motor_family": [
+     "tt"
+    ]
+   },
+   "specs": {
+    "max_payload_kg": 1.0
+   },
+   "interfaces": [],
+   "mech": {
+    "mass_g": 150,
+    "envelope_mm": [
+     210,
+     150,
+     60
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      8000,
+      15000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:frame/f450",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "F450 쿼드콥터 프레임",
+   "roles": [
+    "frame"
+   ],
+   "tags": {
+    "for": "aerial",
+    "fits_motor_frame": [
+     "f450"
+    ]
+   },
+   "specs": {},
+   "interfaces": [],
+   "mech": {
+    "mass_g": 280,
+    "envelope_mm": [
+     450,
+     450,
+     55
+    ]
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      20000,
+      35000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:loaddrv/aod4184_module",
+   "kind": "canonical",
+   "maker": "Alpha & Omega",
+   "mpn": "AOD4184",
+   "name": "AOD4184 로직 레벨 MOSFET 모듈",
+   "roles": [
+    "load_driver"
+   ],
+   "tags": {},
+   "specs": {
+    "gate_full_on_v": 3.0,
+    "v_max": 40.0,
+    "i_cont_a": 10.0,
+    "flyback_diode": false
+   },
+   "interfaces": [
+    {
+     "kind": "DIGITAL_IN",
+     "v_min": 3.0,
+     "v_max": 5.5
+    }
+   ],
+   "mech": {
+    "mass_g": 4
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      2000,
+      4000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:loaddrv/irf520_module",
+   "kind": "canonical",
+   "maker": "Vishay",
+   "mpn": "IRF520",
+   "name": "IRF520 MOSFET 모듈",
+   "roles": [
+    "load_driver"
+   ],
+   "tags": {},
+   "specs": {
+    "gate_full_on_v": 10.0,
+    "v_max": 24.0,
+    "i_cont_a": 5.0,
+    "flyback_diode": false
+   },
+   "interfaces": [
+    {
+     "kind": "DIGITAL_IN",
+     "v_min": 10.0,
+     "v_max": 20.0
+    }
+   ],
+   "mech": {
+    "mass_g": 5
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      1500,
+      3000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:vision/esp32_s3_devkitc",
+   "kind": "canonical",
+   "maker": "Espressif",
+   "mpn": "ESP32-S3-DevKitC-1",
+   "name": "ESP32-S3-DevKitC-1",
+   "roles": [
+    "vision_compute"
+   ],
+   "tags": {
+    "tier": "esp32_s3"
+   },
+   "specs": {
+    "logic_v": 3.3,
+    "i_typ_a": 0.2,
+    "accepts_5v_rail": true
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.75,
+     "v_max": 5.25
+    }
+   ],
+   "mech": {
+    "mass_g": 10
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      18000,
+      28000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:vision/esp32_p4_board",
+   "kind": "canonical",
+   "maker": "Espressif",
+   "mpn": "ESP32-P4-Function-EV-Board",
+   "name": "ESP32-P4 개발 보드",
+   "roles": [
+    "vision_compute"
+   ],
+   "tags": {
+    "tier": "esp32_p4"
+   },
+   "specs": {
+    "logic_v": 3.3,
+    "i_typ_a": 0.4,
+    "accepts_5v_rail": true
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.75,
+     "v_max": 5.25
+    }
+   ],
+   "mech": {
+    "mass_g": 40
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "해외 직구 (링크 미확인)",
+     "domestic": false,
+     "lead_days": 14,
+     "price_krw": [
+      50000,
+      80000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:vision/rpi5_4gb",
+   "kind": "canonical",
+   "maker": "Raspberry Pi",
+   "mpn": null,
+   "name": "Raspberry Pi 5 (4GB)",
+   "roles": [
+    "vision_compute"
+   ],
+   "tags": {
+    "tier": "raspberry_pi_5"
+   },
+   "specs": {
+    "logic_v": 3.3,
+    "i_typ_a": 1.5,
+    "accepts_5v_rail": true,
+    "needs_5v_a": 3.0
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 4.75,
+     "v_max": 5.25,
+     "i_peak_a": 5.0
+    }
+   ],
+   "mech": {
+    "mass_g": 46
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      90000,
+      120000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:vision/jetson_orin_nano_super",
+   "kind": "canonical",
+   "maker": "NVIDIA",
+   "mpn": null,
+   "name": "Jetson Orin Nano Super 개발자 키트",
+   "roles": [
+    "vision_compute"
+   ],
+   "tags": {
+    "tier": "jetson_orin_nano_super"
+   },
+   "specs": {
+    "logic_v": 3.3,
+    "i_typ_a": 2.0,
+    "accepts_5v_rail": false
+   },
+   "interfaces": [
+    {
+     "kind": "POWER_IN",
+     "v_min": 19.0,
+     "v_max": 19.0
+    }
+   ],
+   "mech": {
+    "mass_g": 175
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "해외 직구 (링크 미확인)",
+     "domestic": false,
+     "lead_days": 14,
+     "price_krw": [
+      400000,
+      500000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:camera/ov2640",
+   "kind": "generic_class",
+   "maker": null,
+   "mpn": null,
+   "name": "OV2640 카메라 모듈 (ESP32용)",
+   "roles": [
+    "vision"
+   ],
+   "tags": {
+    "for_tiers": [
+     "esp32_s3",
+     "esp32_p4"
+    ]
+   },
+   "specs": {
+    "i_a": 0.06
+   },
+   "interfaces": [],
+   "mech": {
+    "mass_g": 3
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      6000,
+      12000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  },
+  {
+   "id": "cat:camera/rpi_cam_v3",
+   "kind": "canonical",
+   "maker": "Raspberry Pi",
+   "mpn": null,
+   "name": "Raspberry Pi Camera Module 3",
+   "roles": [
+    "vision"
+   ],
+   "tags": {
+    "for_tiers": [
+     "raspberry_pi_5",
+     "jetson_orin_nano_super"
+    ]
+   },
+   "specs": {
+    "i_a": 0.2
+   },
+   "interfaces": [],
+   "mech": {
+    "mass_g": 4
+   },
+   "data_grade": "estimate",
+   "offers": [
+    {
+     "seller": "국내 쇼핑몰 (링크 미확인)",
+     "domestic": true,
+     "lead_days": 2,
+     "price_krw": [
+      35000,
+      50000
+     ],
+     "url": null,
+     "checked_on": null,
+     "affiliate": false
+    }
+   ]
+  }
+ ],
+ "custom_roles": {
+  "_about": "구매 표준품이 없어 전용 부품 설계(E6)로 넘기는 블록. 조사 보고서: 먼저 표준품인지 묻고, 없으면 만든다.",
+  "frame": "로봇팔 링크·베이스 등 (차체·드론 프레임은 카탈로그 우선)",
+  "waterproof_enclosure": "수밀 하우징",
+  "chassis": "카탈로그 차체가 맞지 않을 때"
+ }
+}

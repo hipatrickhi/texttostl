@@ -36,6 +36,14 @@ python -m hwcopilot status --out project.json
 python -m pytest -q
 ```
 
+### 전용 부품·제작·조립 (E6~E9)
+
+- CAD 파일(STEP·STL·3MF)은 `pip install -e .[cad]`(build123d)가 있을 때 만들어집니다. 없으면 같은 매개변수의 해석 모델로
+  치수·부피·구멍 검사, 미리보기 SVG, 레이저용 DXF, CNC 도면(SVG)까지만 만듭니다. 파일은 `<프로젝트>_files/` 에 내용 해시로 저장됩니다.
+- 조립 단계 판정: `python -m hwcopilot step STP-008 --log 직렬출력.txt` (시험 줄 `TEST <이름> ...` 대조),
+  `step STP-007 --value 5.02` (잰 값), `step STP-001 --ok`. 위험 단계는 E14 보호자·지도교사 확인이 먼저입니다.
+- 느린 build123d 테스트: `$env:HWCOPILOT_TEST_CAD="1"; python -m pytest tests/test_cad_kernel.py -q`
+
 Windows 콘솔에서 한글이 깨지면 `set PYTHONIOENCODING=utf-8` (PowerShell: `$env:PYTHONIOENCODING="utf-8"`).
 
 ## AI 켜기 (선택)
@@ -44,9 +52,15 @@ Windows 콘솔에서 한글이 깨지면 `set PYTHONIOENCODING=utf-8` (PowerShel
 
 ```bash
 pip install anthropic
-set ANTHROPIC_API_KEY=...        # 또는 ant auth login
-set HWCOPILOT_USE_AI=1
+copy .env.example .env           # .env 에 ANTHROPIC_API_KEY=... 를 채운다 (.env 는 git 에 올라가지 않음)
+python -m hwcopilot.llm          # 설정 확인 (키 앞 7자와 길이만 보여 줌)
+python -m hwcopilot.llm --ping   # 실제로 아주 짧은 요청을 한 번 보내 키가 맞는지 확인 (과금됨)
 ```
+
+`.env` 대신 환경변수(`ANTHROPIC_API_KEY`, `HWCOPILOT_USE_AI=1`)나 `ant auth login` 도 됩니다. 이미 설정된 환경변수가 `.env` 보다 우선합니다.
+BAZE 같은 게이트웨이를 거칠 때는 `ANTHROPIC_BASE_URL=https://api.baze.co/v1/gateway/claude` 와 `ANTHROPIC_AUTH_TOKEN=<게이트웨이 키>` 를 씁니다 (`.env.example` 참고).
+Anthropic 키(`sk-ant-`)가 아닌데 `ANTHROPIC_BASE_URL` 이 없으면, 키를 엉뚱한 서버로 보내지 않도록 AI 를 켜지 않습니다.
+테스트(`python -m pytest`)는 `.env` 가 있어도 실제 API 를 부르지 않습니다 (`tests/conftest.py`).
 
 AI 출력은 JSON 스키마로 고정되고, 검증 관문을 통과해야만 반영됩니다. 모든 AI 호출은 `graph.ai_log`에 남습니다 (AI 사용 내역서용).
 안전 분류기에 막힌 요청은 서버 측 대체 모델(`fallbacks: "default"`)로 다시 시도합니다. AI를 켜면 API 사용료가 듭니다.

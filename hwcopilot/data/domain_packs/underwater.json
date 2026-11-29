@@ -2,7 +2,7 @@
   "id": "underwater",
   "name": "수중 (수중 드론·ROV)",
   "keywords": ["수중", "물속", "잠수", "심해", "rov", "underwater", "수중드론", "수중 드론"],
-  "typical": {"min_cost_krw": 200000, "parts_lead_days": 7, "build_days": 28},
+  "typical": {"min_cost_krw": 200000, "domestic_lead_days": 2, "overseas_lead_days": 14, "build_days": 28},
   "requirements": [
     {"metric": "depth", "text": "최대 잠수 깊이", "unit": "m", "default": 2, "tolerance": 0.5, "priority": "must", "verify_by": "test",
      "limit_max": 10, "limit_reason": "10 m 이상은 3D 프린트 하우징의 수밀을 보장하기 어렵고 시험 장소도 구하기 어렵습니다."},
@@ -13,9 +13,9 @@
   "blocks": [
     {"role": "controller", "name": "제어 보드", "spec": {}},
     {"role": "thruster", "name": "추진기", "spec": {"qty": 2}},
-    {"role": "waterproof_enclosure", "name": "수밀 하우징", "spec": {}, "satisfies": ["depth", "buoyancy_margin"]},
+    {"role": "waterproof_enclosure", "name": "수밀 하우징", "spec": {"custom": true}, "satisfies": ["depth", "buoyancy_margin"]},
     {"role": "sensor_pressure", "name": "수압(깊이) 센서", "spec": {}, "satisfies": ["depth"]},
-    {"role": "comms", "name": "유선 통신(테더)", "spec": {}}
+    {"role": "comms", "name": "유선 통신(테더)", "spec": {"kind": "tether"}}
   ],
   "extra_completeness_rules": [
     {"id": "CMP-UW-001", "if_any_role": ["controller"], "require_role": "waterproof_enclosure",

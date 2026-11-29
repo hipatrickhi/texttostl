@@ -1,0 +1,13 @@
+{
+  "_comment": "E7 물리 검사 기본값. 도메인 팩의 physics_checks 이름과 같은 키를 쓴다. src 가 default 인 값은 설계 기본값(경험칙)이고 출처 문헌이 아니다 — 결과는 '추정'으로 보여 준다.",
+  "g": 9.81,
+  "ground_contact_tol_mm": 0.5,
+  "tipping": {"margin_deg": 5.0, "src": "default"},
+  "drive_torque": {"crr": 0.03, "accel_mps2": 0.5, "usable_fraction_of_stall": 0.5,
+                   "src": "default: 구름 저항 계수 0.03(실내 바닥), DC 모터는 정지 토크의 50% 이하에서 쓴다는 경험칙"},
+  "thrust_to_weight": {"default_target": 2.0, "src": "도메인 팩 aerial 요구사항 기본값"},
+  "buoyancy": {"rho_water_g_cm3": 1.0, "src": "민물 기준"},
+  "center_of_mass": {"max_offset_ratio": 0.05, "src": "default: 추력 중심에서 기체 폭의 5% 이내"},
+  "joint_torque": {"usable_fraction_of_stall": 0.5, "src": "default: 서보 정지 토크의 50% 이하에서 쓴다는 경험칙"},
+  "base_tipping": {"margin_mm": 5.0, "src": "default"}
+}

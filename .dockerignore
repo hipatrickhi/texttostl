@@ -1,0 +1,16 @@
+.git
+.claude
+**/node_modules
+frontend/dist
+webdata
+**/__pycache__
+*.pyc
+.pytest_cache
+# API 키가 든 파일은 이미지에 넣지 않는다 (배포 환경 변수로 준다)
+.env
+.env.*
+!.env.example
+*.key
+*.pdf
+examples
+tests

@@ -4,12 +4,16 @@
 - 쓰기는 반드시 검증 관문(hwcopilot.engines.e13_verify.Gate)을 거친다.
   이 모듈의 _apply 는 관문만 부른다.
 - 되돌리기는 반대 방향의 새 패치로 처리한다 (revert_patch).
+  이벤트마다 고친 필드의 이전 값과 지운 노드(연결 포함)를 "before" 에 남겨,
+  추가·연결뿐 아니라 update_fields / remove_node 도 되돌릴 수 있다.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -28,8 +32,9 @@ class Patch:
     ops: list[dict[str, Any]] = field(default_factory=list)
     rationale: str = ""
     sources: list[str] = field(default_factory=list)   # Evidence ID
-    calcs: list[dict[str, Any]] = field(default_factory=list)  # {"fn","inputs","output"}
+    calcs: list[dict[str, Any]] = field(default_factory=list)  # {"fn","inputs","output","from"?,"to"?}
     ai_generated: bool = False
+    revert_of: int | None = None   # 되돌리기 패치면 되돌리는 rev (사용자 잠금을 새로 걸지 않고 이전 상태를 복원)
 
     # --- 편의 생성자 ---
     def add_node(self, node: dict[str, Any]) -> "Patch":
@@ -38,6 +43,11 @@ class Patch:
 
     def update(self, node_id: str, **fields: Any) -> "Patch":
         self.ops.append({"op": "update_fields", "id": node_id, "fields": fields})
+        return self
+
+    def unset(self, node_id: str, *keys: str) -> "Patch":
+        """필드를 지운다 (update_fields 의 unset). 필수 필드는 관문이 막는다."""
+        self.ops.append({"op": "update_fields", "id": node_id, "fields": {}, "unset": list(keys)})
         return self
 
     def remove_node(self, node_id: str) -> "Patch":
@@ -56,7 +66,7 @@ class Patch:
         return {
             "actor": self.actor, "base_rev": self.base_rev, "ops": self.ops,
             "rationale": self.rationale, "sources": self.sources, "calcs": self.calcs,
-            "ai_generated": self.ai_generated,
+            "ai_generated": self.ai_generated, "revert_of": self.revert_of,
         }
 
 
@@ -68,8 +78,11 @@ class ProjectGraph:
         self.edges: set[tuple[str, str, str]] = set()
         self.events: list[dict[str, Any]] = []      # 추가 전용 이벤트 기록 (3계층: 결정 기록 포함)
         self.ai_log: list[dict[str, Any]] = []      # AI 호출 기록 (AI 사용 내역서용)
+        self.rejections: list[dict[str, Any]] = []  # 관문이 반려한 패치 요약 (최근 MAX_REJECTIONS 개)
         self.profile: dict[str, Any] = {}           # 4계층: 사용자 프로필 (숙련도, 장비, 예산)
         self._counters: dict[str, int] = {}
+
+    MAX_REJECTIONS = 200
 
     # ---------- 읽기 ----------
     def get(self, node_id: str) -> dict[str, Any] | None:
@@ -114,10 +127,18 @@ class ProjectGraph:
     def snapshot(self) -> "ProjectGraph":
         return copy.deepcopy(self)
 
+    def state_hash(self) -> str:
+        """설계 상태(노드+연결)의 내용 해시. 같은 설계면 같은 해시 (재현 패키지·감사용)."""
+        blob = json.dumps({"nodes": self.nodes, "edges": sorted(list(e) for e in self.edges)},
+                          sort_keys=True, ensure_ascii=False, default=str)
+        return "sha256:" + hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
     # ---------- ID ----------
     def next_id(self, node_type: str) -> str:
         p = prefix_of(node_type)
         n = self._counters.get(p, 0) + 1
+        while f"{p}-{n:03d}" in self.nodes:   # 카운터가 어긋나도(옛 파일, 직접 넣은 ID) 있는 노드를 덮어쓰지 않게
+            n += 1
         self._counters[p] = n
         return f"{p}-{n:03d}"
 
@@ -129,6 +150,11 @@ class ProjectGraph:
         idmap: dict[str, str] = {}
         touched: set[str] = set()
         created: list[str] = []
+        # 되돌리기용 이전 값: 고친 노드 -> {fields(이전 값), absent(없던 필드), status, locked_fields}
+        before_upd: dict[str, dict[str, Any]] = {}
+        # 지운 노드 -> {node(패치 전 상태), edges(함께 지워진 연결)}
+        before_rm: dict[str, dict[str, Any]] = {}
+        rm_deps: set[str] = set()
 
         def res(x: Any) -> Any:
             if isinstance(x, str) and x.startswith("$"):
@@ -139,7 +165,13 @@ class ProjectGraph:
                 return {k: res(v) for k, v in x.items()}
             return x
 
-        # 임시 ID 먼저 배정 (뒤에서 앞 노드를 참조할 수 있도록)
+        # 임시 ID 먼저 배정 (뒤에서 앞 노드를 참조할 수 있도록).
+        # 같은 패치의 고정 ID 를 카운터에 먼저 반영해야 임시 ID 가 그 ID 와 겹치지 않는다.
+        for op in patch.ops:
+            if op["op"] == "add_node":
+                nid = op["node"].get("id")
+                if nid and not nid.startswith("$"):
+                    self._bump_counter(nid)
         for op in patch.ops:
             if op["op"] == "add_node":
                 nid = op["node"].get("id")
@@ -170,19 +202,46 @@ class ProjectGraph:
             elif kind == "update_fields":
                 nid = res(op["id"])
                 node = self.nodes[nid]
-                node.update(res(copy.deepcopy(op["fields"])))
+                fields = res(copy.deepcopy(op["fields"]))
+                unset = [k for k in op.get("unset", []) if k in node]
+                if nid not in created:
+                    b = before_upd.setdefault(nid, {"fields": {}, "absent": [], "status": node.get("status"),
+                                                    "locked_fields": list(node.get("locked_fields", []))})
+                    for k in list(fields) + unset:
+                        if k in b["fields"] or k in b["absent"]:
+                            continue
+                        if k in node:
+                            b["fields"][k] = copy.deepcopy(node[k])
+                        else:
+                            b["absent"].append(k)
+                node.update(fields)
+                for k in unset:
+                    node.pop(k, None)
                 node["rev_updated"] = rev
                 node["decision"] = decision_id
-                if patch.actor == "user":
+                if patch.actor == "user" and patch.revert_of is None:
                     locked = set(node.get("locked_fields", []))
                     locked |= set(op["fields"].keys())
                     node["locked_fields"] = sorted(locked)
                 elif node.get("status") == "stale" and "status" not in op["fields"]:
                     node["status"] = "valid"
-                if set(op["fields"]) - {"status"}:  # 상태 표시만 바꾼 것은 뒤로 전파하지 않음
+                if (set(op["fields"]) | set(unset)) - {"status"}:  # 상태 표시만 바꾼 것은 뒤로 전파하지 않음
                     touched.add(nid)
             elif kind == "remove_node":
                 nid = res(op["id"])
+                if nid in self.nodes and nid not in created:
+                    old = copy.deepcopy(self.nodes[nid])
+                    b = before_upd.pop(nid, None)   # 같은 패치에서 먼저 고쳤다면 패치 전 상태로 되돌려 둔다
+                    if b:
+                        old.update(copy.deepcopy(b["fields"]))
+                        for k in b["absent"]:
+                            old.pop(k, None)
+                        old["status"] = b["status"]
+                        old["locked_fields"] = b["locked_fields"]
+                    before_rm[nid] = {"node": old,
+                                      "edges": sorted(list(e) for e in self.edges if nid in (e[0], e[2]))}
+                if nid in self.nodes:   # 연결을 지우기 전에, 이 노드에 기대던 노드를 기억해 둔다 (아래 stale 표시)
+                    rm_deps |= self.dependents(nid)
                 self.nodes.pop(nid, None)
                 self.edges = {e for e in self.edges if nid not in (e[0], e[2])}
                 touched.add(nid)
@@ -193,19 +252,23 @@ class ProjectGraph:
 
         # 같은 노드를 보는 다른 엔진의 산출물은 "다시 확인 필요"
         stale: set[str] = set()
+        deps = set(rm_deps)   # 지운 노드에 기대던 노드도 다시 확인 필요
         for nid in touched:
             if nid in self.nodes:
-                for dep in self.dependents(nid):
-                    if dep in touched:
-                        continue
-                    dn = self.nodes.get(dep)
-                    if dn and dn.get("status") not in ("locked", "stale"):
-                        dn["status"] = "stale"
-                        stale.add(dep)
+                deps |= self.dependents(nid)
+        for dep in deps:
+            if dep in touched:
+                continue
+            dn = self.nodes.get(dep)
+            if dn and dn.get("status") not in ("locked", "stale"):
+                dn["status"] = "stale"
+                stale.add(dep)
 
         self.events.append({
-            "rev": rev, "patch": res(patch.to_dict()), "decision": decision_id,
+            "rev": rev, "time": datetime.now().isoformat(timespec="seconds"),
+            "patch": res(patch.to_dict()), "decision": decision_id,
             "idmap": idmap, "created": created, "stale": sorted(stale),
+            "before": {"updated": before_upd, "removed": before_rm},
         })
         return idmap
 
@@ -220,7 +283,8 @@ class ProjectGraph:
         return {
             "name": self.name, "rev": self.rev, "nodes": self.nodes,
             "edges": sorted(list(e) for e in self.edges), "events": self.events,
-            "ai_log": self.ai_log, "profile": self.profile, "counters": self._counters,
+            "ai_log": self.ai_log, "rejections": self.rejections, "profile": self.profile,
+            "counters": self._counters,
         }
 
     @classmethod
@@ -231,6 +295,7 @@ class ProjectGraph:
         g.edges = {tuple(e) for e in d["edges"]}  # type: ignore[misc]
         g.events = d.get("events", [])
         g.ai_log = d.get("ai_log", [])
+        g.rejections = d.get("rejections", [])
         g.profile = d.get("profile", {})
         g._counters = d.get("counters", {})
         return g
@@ -243,19 +308,110 @@ class ProjectGraph:
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
-def revert_patch(graph: ProjectGraph, rev: int, actor: str = "user") -> Patch:
-    """rev 번 이벤트를 되돌리는 반대 방향 패치를 만든다 (관문에 넣어 반영)."""
-    ev = next(e for e in graph.events if e["rev"] == rev)
-    inv = Patch(actor=actor, base_rev=graph.rev, rationale=f"rev {rev} 되돌리기")
-    for nid in reversed(ev.get("created", [])):
+class RevertConflict(Exception):
+    """되돌리려는 변경을 이후 패치가 다시 바꿨다. force=True 면 이후 변경을 덮어쓰고 되돌린다."""
+
+    def __init__(self, rev: int, conflicts: list[str]) -> None:
+        self.rev = rev
+        self.conflicts = conflicts
+        super().__init__(f"rev {rev} 되돌리기 충돌: " + "; ".join(conflicts))
+
+
+def _later_changes(graph: ProjectGraph, rev: int) -> dict[str, set[str]]:
+    """rev 이후 이벤트가 고친 필드 (노드별, status 제외)."""
+    fields: dict[str, set[str]] = {}
+    for e in graph.events:
+        if e["rev"] <= rev:
+            continue
+        for op in e["patch"]["ops"]:
+            if op["op"] == "update_fields":
+                ks = (set(op.get("fields", {})) | set(op.get("unset", []))) - {"status"}
+                if ks:
+                    fields.setdefault(op["id"], set()).update(ks)
+    return fields
+
+
+def revert_patch(graph: ProjectGraph, rev: int, actor: str = "user", force: bool = False) -> Patch:
+    """rev 번 이벤트를 되돌리는 반대 방향 패치를 만든다 (관문에 넣어 반영).
+
+    되돌리는 것: 만든 노드(지움), 연결(반대로), 고친 필드(이전 값·없던 필드는 지움·status·locked_fields 복원),
+    지운 노드(같은 ID 로 다시 넣고 함께 지워진 연결도 복원).
+    rev 이후 패치가 같은 필드를 다시 바꿨거나 그 노드를 지웠으면 RevertConflict (force=True 면 덮어씀).
+    """
+    ev = next((e for e in graph.events if e["rev"] == rev), None)
+    if ev is None:
+        raise KeyError(f"rev {rev} 이벤트가 없음")
+    ops = ev["patch"]["ops"]
+    before = ev.get("before")
+    created = ev.get("created", [])
+    later_fields = _later_changes(graph, rev)
+    conflicts: list[str] = []
+    inv = Patch(actor=actor, base_rev=graph.rev, rationale=f"rev {rev} 되돌리기", revert_of=rev)
+
+    if before is None and any(op["op"] in ("update_fields", "remove_node") for op in ops):
+        conflicts.append("옛 형식 이벤트라 이전 값 기록이 없음 (고친 값·지운 노드는 되돌릴 수 없음)")
+        before = {}
+    before = before or {}
+    removed = before.get("removed", {})
+
+    # 1) 지운 노드를 같은 ID 로 다시 넣고, 함께 지워진 연결을 복원
+    for nid, b in removed.items():
         if nid in graph.nodes:
-            inv.remove_node(nid)
-    for op in reversed(ev["patch"]["ops"]):
+            conflicts.append(f"{nid}: 지운 뒤 같은 ID 의 노드가 다시 생김")
+            continue
+        inv.add_node(copy.deepcopy(b["node"]))
+    for nid, b in removed.items():
+        for s, k, d in b["edges"]:
+            other = d if s == nid else s
+            if other not in graph.nodes and other not in removed:
+                conflicts.append(f"{nid}: 연결 상대 {other} 가 이후에 지워져 연결 ({s} {k} {d}) 을 복원 못 함")
+                continue
+            inv.add_edge(s, k, d)
+
+    # 2) 고친 필드를 이전 값으로
+    for nid, b in before.get("updated", {}).items():
+        if nid not in graph.nodes:
+            conflicts.append(f"{nid}: rev {rev} 이후에 지워짐")
+            continue
+        changed_by_rev = set(b["fields"]) | set(b["absent"])
+        again = sorted((changed_by_rev & later_fields.get(nid, set())) - {"status"})
+        if again:
+            conflicts.append(f"{nid}.{again}: rev {rev} 이후에 다시 바뀜")
+            if not force:
+                continue
+        fields = copy.deepcopy(b["fields"])
+        fields["status"] = b["status"]
+        fields["locked_fields"] = list(b["locked_fields"])
+        op: dict[str, Any] = {"op": "update_fields", "id": nid, "fields": fields}
+        if b["absent"]:
+            op["unset"] = list(b["absent"])
+        inv.ops.append(op)
+
+    # 3) 명시적 연결 연산을 반대로 (remove_node 로 함께 지워진 연결은 1에서 복원)
+    for op in reversed(ops):
         if op["op"] == "add_edge":
             inv.remove_edge(op["src"], op["kind"], op["dst"])
         elif op["op"] == "remove_edge":
-            inv.add_edge(op["src"], op["kind"], op["dst"])
-        # update_fields/remove_node 의 이전 값 복원은 이벤트에 이전 값이 없어 지원하지 않음 (TASKS.md 참고)
+            ends_ok = all(x in graph.nodes or x in removed for x in (op["src"], op["dst"]))
+            if ends_ok:
+                inv.add_edge(op["src"], op["kind"], op["dst"])
+            else:
+                conflicts.append(f"연결 ({op['src']} {op['kind']} {op['dst']}) 의 끝점이 이후에 지워짐")
+
+    # 4) 만든 노드를 지움
+    for nid in reversed(created):
+        if nid not in graph.nodes:
+            continue
+        if later_fields.get(nid):
+            conflicts.append(f"{nid}: rev {rev} 이후에 {sorted(later_fields[nid])} 가 바뀜 (지우면 그 변경도 사라짐)")
+            if not force:
+                continue
+        inv.remove_node(nid)
+
+    if conflicts and not force:
+        raise RevertConflict(rev, conflicts)
+    if conflicts:
+        inv.rationale += " (강제: " + "; ".join(conflicts) + ")"
     return inv
 
 

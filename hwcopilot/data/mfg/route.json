@@ -1,0 +1,21 @@
+{
+  "_comment": "mfg.route 판정 규칙. 위에서부터 맞는 규칙이 모두 후보가 되고, 후보 중 사용자가 직접 만들 수 있는(장비가 있는) 첫 공정을 고른다. 단 hard 규칙(금속, 엄격한 공차)과 사용자가 잠근 공정은 장비와 상관없이 그대로 쓴다. 없으면 첫 후보를 메이커스페이스나 외주로 보낸다. 순서는 조사 보고서 '제작 경로는 다섯 변수로 고르고' 절을 종합한 판단이다 (어느 한 출처의 문장이 아님).",
+  "print_first_max_qty": 10,
+  "print_first_src": "시제품 도구라면 '10개 이하는 프린트 우선'이 안전한 문턱 (Protolabs Network 1~10개, PCBWay 50개 미만)",
+  "rules": [
+    {"id": "RT-01", "if": {"bar_min_len_mm": 300}, "process": "profile",
+     "why": "300 mm 이상 곧은 부재는 알루미늄 프로파일을 잘라 쓰는 편이 출력보다 곧고 단단합니다 (디바이스마트 무료 절단, 1~3일)."},
+    {"id": "RT-02", "if": {"metal": true}, "process": "cnc", "hard": true,
+     "why": "금속이어야 하는 부품은 CNC 외주로 보냅니다. 학생 메이커스페이스에 금속 CNC는 드뭅니다."},
+    {"id": "RT-03", "if": {"tol_below_mm": 0.2}, "process": "cnc", "hard": true,
+     "why": "±0.2 mm 보다 엄격한 공차는 FDM(±0.5 mm)으로 맞추기 어렵습니다."},
+    {"id": "RT-04", "if": {"flat": true}, "process": "laser",
+     "why": "두께가 일정한 평판은 레이저 절단이 빠르고 정확합니다 (±0.1 mm)."},
+    {"id": "RT-05", "if": {"min_feature_below_mm": 0.8}, "process": "sla",
+     "why": "0.8 mm 미만 형상은 FDM 노즐로 출력하기 어려워 SLA 가 맞습니다."},
+    {"id": "RT-06", "if": {}, "process": "fdm",
+     "why": "프린터 베드에 들어가고 ±0.3~0.5 mm 보다 엄격한 치수가 없으면 FDM 이 가장 싸고 빠릅니다."}
+  ],
+  "material_for": {"laser": "acrylic", "fdm": "pla", "sla": "resin", "sls_mjf": "pa12", "cnc": "al6061", "profile": "al6063", "sheet": "al6061"},
+  "outsourced_only": ["sls_mjf", "profile", "sheet"]
+}
