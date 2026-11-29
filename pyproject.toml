@@ -3,15 +3,13 @@ name = "hwcopilot"
 version = "0.1.0"
 description = "하드웨어 과제연구 AI 코파일럿 — 엔진 코어"
 requires-python = ">=3.10"
-dependencies = []
+# 웹사이트·엔진 실행에 필요한 것 (Vercel 함수도 이 목록을 설치한다)
+dependencies = ["starlette>=0.40,<2", "pint>=0.24", "anthropic>=0.40"]
 
 [project.optional-dependencies]
 ai = ["anthropic"]
 cad = ["build123d>=0.13"]   # E6: STL·STEP·3MF 내보내기 (없으면 builtin 해석 커널만)
 dev = ["pytest"]
-
-[dependency-groups]
-dev = ["workers-py>=1.17.9,<1.18; python_version >= '3.11'"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

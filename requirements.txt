@@ -1,0 +1,4 @@
+# Vercel Python 함수(api/index.py)가 설치하는 패키지. build123d(STL)는 크기 제한 때문에 넣지 않는다.
+starlette>=0.40,<2
+pint>=0.24
+anthropic>=0.40
