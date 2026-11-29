@@ -39,17 +39,75 @@ def _board(env, default=(40, 30, 12)) -> tuple[float, float, float]:
 
 
 # ---------------------------------------------------------------- 규칙 기반 장면
+POT = {"id": "pot", "name": "화분·물통 (개념 형상)", "quantity": 1, "category": "구조",
+       "spec": "개념 형상 · 화분과 물통은 기성품을 쓰면 돼요", "query": "self watering planter water reservoir"}
+ARM = {"id": "arm", "name": "팔 구조물 (개념 형상)", "quantity": 1, "category": "구조",
+       "spec": "개념 형상 · 링크는 3D 출력 또는 로봇 팔 키트", "query": "servo robot arm bracket kit"}
+
+
 def rule_scene(parts: list[dict[str, Any]], roles: dict[str, str], envs: dict[str, Any],
-               colors: dict[str, str], placed: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+               colors: dict[str, str], placed: list[dict[str, Any]],
+               prompt: str = "") -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(primitives, 추가할 개념 부품). placed = 엔진 배치에서 나온 상자들."""
     has = lambda *rs: [p for p in parts if roles.get(p["id"]) in rs]
-    if has("thruster", "waterproof_enclosure"):
+    text = (prompt or "").lower()
+    if has("thruster", "waterproof_enclosure") or re.search(r"잠수|수중|submarine|rov", text):
         return _underwater(parts, roles, envs, colors)
-    if has("bldc_motor", "propeller"):
+    if has("bldc_motor", "propeller") or re.search(r"드론|쿼드|drone|quadcopter", text):
         return _aerial(parts, roles, envs, colors)
+    if re.search(r"로봇\s*팔|로봇팔|robot arm|그리퍼|gripper", text) or has("servo") and not has("drive_motor"):
+        prims, extra = _arm(parts, roles, envs, colors)
+        return _fill_unplaced(parts, envs, colors, prims), extra
+    if re.search(r"화분|식물|물\s*주|plant|garden|정원", text):
+        prims, extra = _plant(parts, roles, envs, colors)
+        return _fill_unplaced(parts, envs, colors, prims), extra
     if has("drive_motor"):
         return _vehicle(parts, roles, envs, colors, placed)
     return _fill_unplaced(parts, envs, colors, placed), []
+
+
+def _plant(parts, roles, envs, colors):
+    pump = next((p["id"] for p in parts if "pump" in (roles.get(p["id"]) or "")), "pot")
+    prims = [
+        _p("pot", "cylinder", (72, 120, 56), (0, 60, 0), "#c46a43"),          # 화분 (위가 넓다)
+        _p("pot", "cylinder", (68, 6, 68), (0, 118, 0), "#5a3d2b"),           # 흙
+        _p("pot", "cylinder", (5, 60, 5), (0, 150, 0), "#4f7d45"),            # 줄기
+        _p("pot", "sphere", (46, 46, 46), (0, 200, 0), "#6aa45d"),            # 잎
+        _p("pot", "sphere", (30, 30, 30), (-30, 180, 20), "#7cb46c"),
+        _p("pot", "box", (100, 120, 80), (170, 60, 0), "#a9cfe3"),            # 물통
+        _p(pump, "cylinder", (14, 30, 14), (170, 20, 0), "#3e4a55"),          # 펌프 (물통 바닥)
+        _p(pump, "cylinder", (4, 140, 4), (170, 130, 0), "#2f3a44"),          # 호스 (위로)
+        _p(pump, "cylinder", (4, 150, 4), (95, 200, 0), "#2f3a44", (0, 0, PI2)),   # 호스 (화분 쪽)
+        _p(pump, "cylinder", (4, 50, 4), (22, 178, 0), "#2f3a44"),            # 호스 (흙으로)
+    ]
+    sensors = [p for p in parts if (roles.get(p["id"]) or "").startswith("sensor")]
+    for i, p in enumerate(sensors):                                          # 흙에 꽂힌 센서
+        prims.append(_p(p["id"], "box", (14, 60, 4), (-35 + i * 20, 115, -25), colors.get(p["id"], "#d9dedc")))
+    rest = [p for p in parts if p["id"] not in ("pot", pump) and p not in sensors]
+    prims.append(_p("pot", "box", (100, 50, 80), (170, 145, 0), "#e3ddd2"))   # 물통 위 전자부 상자
+    prims += _row(rest, envs, colors, 125, 215, 170, 0, max_h=16, max_d=60)
+    return prims, [POT]
+
+
+def _arm(parts, roles, envs, colors):
+    servos = [p for p in parts if roles.get(p["id"]) == "servo"]
+    joint = lambda i: servos[i % len(servos)]["id"] if servos else "arm"
+    links = [p["id"] for p in parts if p["id"].startswith("CUS-")]
+    link = links[0] if links else "arm"
+    prims = [
+        _p("arm", "box", (220, 20, 160), (0, 10, 0), "#d8dbd6"),               # 받침 판
+        _p(joint(0), "cylinder", (38, 30, 42), (0, 35, 0), "#2f3a44"),          # 회전 받침
+        _p(joint(1), "box", (50, 40, 46), (0, 70, 0), "#2f3a44"),               # 어깨 서보
+        _p(link, "box", (24, 120, 30), (0, 150, 0), "#b9c2c9"),                 # 위팔
+        _p(joint(2), "box", (46, 36, 42), (0, 225, 0), "#2f3a44"),              # 팔꿈치 서보
+        _p(link, "box", (110, 22, 26), (60, 225, 0), "#b9c2c9"),                # 아래팔
+        _p(joint(3), "box", (36, 40, 34), (125, 225, 0), "#2f3a44"),            # 손목
+        _p("arm", "box", (10, 50, 26), (135, 185, -14), "#555f68"),             # 집게
+        _p("arm", "box", (10, 50, 26), (135, 185, 14), "#555f68"),
+    ]
+    rest = [p for p in parts if roles.get(p["id"]) != "servo" and p["id"] not in links]
+    prims += _row(rest, envs, colors, -100, -20, 20, 40, max_h=20, max_d=60)
+    return prims, [ARM]
 
 
 def extent(p: dict[str, Any]) -> list[float]:

@@ -212,7 +212,7 @@ def _scene(g: ProjectGraph, prompt: str, parts: list[dict[str, Any]], colors: di
     for i in colors:
         n = g.nodes.get(i) or {}
         envs[i] = (n.get("mech") or {}).get("envelope_mm") or (n.get("geometry") or {}).get("bbox_mm")
-    prims, extra = rule_scene(parts, roles, envs, colors, placed)
+    prims, extra = rule_scene(parts, roles, envs, colors, placed, prompt)
     if ai:
         try:
             got = ai_scene(prompt, parts, envs, log=g.ai_log)
