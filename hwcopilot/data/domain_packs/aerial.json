@@ -1,0 +1,22 @@
+{
+  "id": "aerial",
+  "name": "비행 (멀티콥터)",
+  "keywords": ["드론", "비행", "쿼드콥터", "멀티콥터", "drone", "quadcopter", "uav"],
+  "typical": {"min_cost_krw": 180000, "parts_lead_days": 7, "build_days": 21},
+  "requirements": [
+    {"metric": "mass", "text": "이륙 질량", "unit": "kg", "default": 0.6, "tolerance": 0.1, "priority": "must", "verify_by": "measure",
+     "limit_max": 2.0, "limit_reason": "2 kg 이상 기체는 학교 실습 안전 기준과 비행 규정 검토가 필요합니다."},
+    {"metric": "thrust_to_weight", "text": "추력 대 중량비", "unit": "ratio", "default": 2.0, "tolerance": 0.2, "priority": "must", "verify_by": "test"},
+    {"metric": "flight_time", "text": "비행 시간", "unit": "min", "default": 6, "tolerance": 1, "priority": "should", "verify_by": "test",
+     "limit_max": 20, "limit_reason": "직접 만든 소형 기체로 20분 이상 비행은 배터리 질량 때문에 어렵습니다."}
+  ],
+  "blocks": [
+    {"role": "controller", "name": "비행 제어기", "spec": {}},
+    {"role": "imu", "name": "관성 센서(IMU)", "spec": {}},
+    {"role": "bldc_motor", "name": "브러시리스 모터", "spec": {"qty": 4}, "satisfies": ["thrust_to_weight"]},
+    {"role": "frame", "name": "프레임", "spec": {}, "satisfies": ["mass"]},
+    {"role": "comms", "name": "조종 수신기", "spec": {}}
+  ],
+  "physics_checks": ["thrust_to_weight", "center_of_mass"],
+  "hazards": ["lithium_battery", "propeller", "flight_rules"]
+}

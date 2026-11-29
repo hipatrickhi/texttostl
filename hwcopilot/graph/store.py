@@ -142,12 +142,9 @@ class ProjectGraph:
         for op in patch.ops:
             if op["op"] == "add_node":
                 nid = op["node"].get("id")
-                if not nid or nid.startswith("$"):
-                    real = self.next_id(op["node"]["type"])
-                    if nid:
-                        idmap[nid] = real
+                if nid and nid.startswith("$"):
+                    idmap[nid] = self.next_id(op["node"]["type"])
 
-        auto_ids = iter([v for v in idmap.values()])
         for op in patch.ops:
             kind = op["op"]
             if kind == "add_node":
@@ -180,7 +177,8 @@ class ProjectGraph:
                     node["locked_fields"] = sorted(locked)
                 elif node.get("status") == "stale" and "status" not in op["fields"]:
                     node["status"] = "valid"
-                touched.add(nid)
+                if set(op["fields"]) - {"status"}:  # 상태 표시만 바꾼 것은 뒤로 전파하지 않음
+                    touched.add(nid)
             elif kind == "remove_node":
                 nid = res(op["id"])
                 self.nodes.pop(nid, None)
@@ -190,7 +188,6 @@ class ProjectGraph:
                 self.edges.add((res(op["src"]), op["kind"], res(op["dst"])))
             elif kind == "remove_edge":
                 self.edges.discard((res(op["src"]), op["kind"], res(op["dst"])))
-        del auto_ids
 
         # 같은 노드를 보는 다른 엔진의 산출물은 "다시 확인 필요"
         stale: set[str] = set()

@@ -1,0 +1,19 @@
+{
+  "id": "instrument",
+  "name": "계측 장치",
+  "keywords": ["측정 장치", "계측", "기록 장치", "로거", "온도", "습도", "미세먼지", "measure", "logger", "data logging"],
+  "typical": {"min_cost_krw": 30000, "parts_lead_days": 4, "build_days": 7},
+  "requirements": [
+    {"metric": "accuracy", "text": "측정 정확도 (목표 불확도)", "unit": "unit", "default": null, "tolerance": null, "priority": "must", "verify_by": "calc"},
+    {"metric": "sample_rate", "text": "측정 주기", "unit": "Hz", "default": 1, "tolerance": 0, "priority": "should", "verify_by": "test",
+     "limit_max": 1000, "limit_reason": "1 kHz 이상은 일반 마이크로컨트롤러 + SD 기록으로 안정적으로 저장하기 어렵습니다."},
+    {"metric": "runtime", "text": "연속 기록 시간", "unit": "min", "default": 60, "tolerance": 10, "priority": "should", "verify_by": "test"}
+  ],
+  "blocks": [
+    {"role": "controller", "name": "제어 보드", "spec": {}},
+    {"role": "sensor_env", "name": "측정 센서", "spec": {}, "satisfies": ["accuracy", "sample_rate"]},
+    {"role": "data_logger", "name": "데이터 기록 (SD/PC)", "spec": {}, "satisfies": ["runtime"]}
+  ],
+  "physics_checks": [],
+  "hazards": []
+}

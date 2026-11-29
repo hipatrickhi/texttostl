@@ -1,0 +1,30 @@
+{
+  "id": "underwater",
+  "name": "수중 (수중 드론·ROV)",
+  "keywords": ["수중", "물속", "잠수", "심해", "rov", "underwater", "수중드론", "수중 드론"],
+  "typical": {"min_cost_krw": 200000, "parts_lead_days": 7, "build_days": 28},
+  "requirements": [
+    {"metric": "depth", "text": "최대 잠수 깊이", "unit": "m", "default": 2, "tolerance": 0.5, "priority": "must", "verify_by": "test",
+     "limit_max": 10, "limit_reason": "10 m 이상은 3D 프린트 하우징의 수밀을 보장하기 어렵고 시험 장소도 구하기 어렵습니다."},
+    {"metric": "buoyancy_margin", "text": "잔여 부력 (중성 부력 대비)", "unit": "%", "default": 3, "tolerance": 2, "priority": "must", "verify_by": "calc"},
+    {"metric": "runtime", "text": "연속 동작 시간", "unit": "min", "default": 15, "tolerance": 5, "priority": "should", "verify_by": "test",
+     "limit_max": 60, "limit_reason": "소형 하우징 안 배터리로 60분 이상은 어렵습니다."}
+  ],
+  "blocks": [
+    {"role": "controller", "name": "제어 보드", "spec": {}},
+    {"role": "thruster", "name": "추진기", "spec": {"qty": 2}},
+    {"role": "waterproof_enclosure", "name": "수밀 하우징", "spec": {}, "satisfies": ["depth", "buoyancy_margin"]},
+    {"role": "sensor_pressure", "name": "수압(깊이) 센서", "spec": {}, "satisfies": ["depth"]},
+    {"role": "comms", "name": "유선 통신(테더)", "spec": {}}
+  ],
+  "extra_completeness_rules": [
+    {"id": "CMP-UW-001", "if_any_role": ["controller"], "require_role": "waterproof_enclosure",
+     "why": "물속 장치는 전자부품을 넣을 수밀 하우징이 반드시 필요합니다.",
+     "block": {"role": "waterproof_enclosure", "name": "수밀 하우징", "spec": {}}},
+    {"id": "CMP-UW-002", "if_any_role": ["controller"], "require_role": "leak_sensor",
+     "why": "누수를 빨리 알아야 배터리·보드 손상을 막을 수 있습니다.",
+     "block": {"role": "leak_sensor", "name": "누수 감지 센서", "spec": {}}}
+  ],
+  "physics_checks": ["buoyancy", "center_of_mass"],
+  "hazards": ["lithium_battery", "water_electric", "propeller"]
+}
