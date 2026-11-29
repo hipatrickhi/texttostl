@@ -6,6 +6,11 @@ __pycache__/
 venv/
 env/
 
+.pytest_cache/
+
+# 로컬 실행 결과
+project.json
+
 # Secrets
 .env
 *.key

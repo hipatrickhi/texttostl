@@ -128,6 +128,7 @@ class ProjectGraph:
         rev = self.rev
         idmap: dict[str, str] = {}
         touched: set[str] = set()
+        created: list[str] = []
 
         def res(x: Any) -> Any:
             if isinstance(x, str) and x.startswith("$"):
@@ -165,6 +166,7 @@ class ProjectGraph:
                 node["decision"] = decision_id
                 self.nodes[node["id"]] = node
                 touched.add(node["id"])
+                created.append(node["id"])
             elif kind == "update_fields":
                 nid = res(op["id"])
                 node = self.nodes[nid]
@@ -203,7 +205,7 @@ class ProjectGraph:
 
         self.events.append({
             "rev": rev, "patch": res(patch.to_dict()), "decision": decision_id,
-            "idmap": idmap, "stale": sorted(stale),
+            "idmap": idmap, "created": created, "stale": sorted(stale),
         })
         return idmap
 
@@ -245,12 +247,11 @@ def revert_patch(graph: ProjectGraph, rev: int, actor: str = "user") -> Patch:
     """rev 번 이벤트를 되돌리는 반대 방향 패치를 만든다 (관문에 넣어 반영)."""
     ev = next(e for e in graph.events if e["rev"] == rev)
     inv = Patch(actor=actor, base_rev=graph.rev, rationale=f"rev {rev} 되돌리기")
+    for nid in reversed(ev.get("created", [])):
+        if nid in graph.nodes:
+            inv.remove_node(nid)
     for op in reversed(ev["patch"]["ops"]):
-        if op["op"] == "add_node":
-            nid = ev["idmap"].get(op["node"].get("id", ""), op["node"].get("id"))
-            if nid and nid in graph.nodes:
-                inv.remove_node(nid)
-        elif op["op"] == "add_edge":
+        if op["op"] == "add_edge":
             inv.remove_edge(op["src"], op["kind"], op["dst"])
         elif op["op"] == "remove_edge":
             inv.add_edge(op["src"], op["kind"], op["dst"])

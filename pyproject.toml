@@ -1,0 +1,13 @@
+[project]
+name = "hwcopilot"
+version = "0.1.0"
+description = "하드웨어 과제연구 AI 코파일럿 — 엔진 코어"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+ai = ["anthropic"]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

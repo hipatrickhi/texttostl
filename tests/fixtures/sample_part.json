@@ -1,0 +1,23 @@
+{
+  "_comment": "설계서 '부품 노드의 형태' 예시를 그대로 옮긴 형식 견본. 위치·지름 값은 형식을 보이기 위한 임의 값이다 (설계서 원문). E3/E4 가 완성되기 전까지 E5·E6·E7 개발용으로 쓴다.",
+  "id": "PRT-007", "type": "PartInstance", "owner": "E3",
+  "catalog_id": "cat:servo/mg996r", "block": "BLK-004", "qty": 2,
+  "status": "valid", "verified": "datasheet",
+  "interfaces": [
+    {"id": "PRT-007.if.pwr", "kind": "POWER_IN",
+     "pins": {"vcc": "V+", "gnd": "GND"},
+     "v_min": 4.8, "v_max": 7.2, "i_peak_a": 2.5,
+     "evidence": "EVD-031"},
+    {"id": "PRT-007.if.sig", "kind": "PWM_SERVO",
+     "pins": {"signal": "SIG"}, "params": {"period_ms": 20}}
+  ],
+  "mech": {
+    "envelope_mm": [40.7, 19.7, 42.9], "mass_g": 55,
+    "features": [
+      {"id": "PRT-007.mf.h1", "kind": "mount_hole",
+       "pos": [0, 5, 28], "axis": [0, 0, 1], "dia_mm": 4.0},
+      {"id": "PRT-007.mf.c1", "kind": "connector",
+       "pos": [-20, 0, 6], "exit_dir": [-1, 0, 0], "keepout_mm": 20}
+    ]
+  }
+}
