@@ -7,6 +7,12 @@ venv/
 env/
 
 .pytest_cache/
+node_modules/
+dist/
+.wrangler/
+.vite/
+/hosted/_workbench_assets.py
+/hosted/hwcopilot/
 
 # 로컬 실행 결과
 project.json

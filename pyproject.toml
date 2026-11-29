@@ -9,5 +9,8 @@ dependencies = []
 ai = ["anthropic"]
 dev = ["pytest"]
 
+[dependency-groups]
+dev = ["workers-py>=1.17.9,<1.18; python_version >= '3.11'"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

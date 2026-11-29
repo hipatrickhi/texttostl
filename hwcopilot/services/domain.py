@@ -10,11 +10,18 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+try:
+    from ._packed_domains import PACKS
+except ModuleNotFoundError:
+    PACKS = None
+
 PACK_DIR = Path(__file__).resolve().parent.parent / "data" / "domain_packs"
 
 
 @lru_cache(maxsize=None)
 def load_pack(pack_id: str) -> dict[str, Any]:
+    if PACKS is not None:
+        return json.loads(PACKS[pack_id])
     return json.loads((PACK_DIR / f"{pack_id}.json").read_text(encoding="utf-8"))
 
 
@@ -23,6 +30,8 @@ def common() -> dict[str, Any]:
 
 
 def list_packs() -> list[str]:
+    if PACKS is not None:
+        return sorted(name for name in PACKS if not name.startswith("_"))
     return sorted(p.stem for p in PACK_DIR.glob("*.json") if not p.stem.startswith("_"))
 
 
