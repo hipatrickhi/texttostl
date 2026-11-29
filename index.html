@@ -52,26 +52,31 @@
           <li><span class="dot ready" aria-hidden="true"></span><div><strong>시스템 구성</strong><small>필요한 기능과 연결 정리</small></div><span class="stage-tag" id="stage-sys">분석 가능</span></li>
           <li><span class="dot" aria-hidden="true"></span><div><strong>3D 모델 · STL</strong><small>형상 설계와 파일 내보내기</small></div><span class="stage-tag pending">미구현</span></li>
           <li><span class="dot" aria-hidden="true"></span><div><strong>배선 안내</strong><small>선택한 부품의 핀과 연결 방법</small></div><span class="stage-tag pending">미구현</span></li></ol>
-        <a class="next-link" href="#parts">부품 CSV가 있다면 구매처 찾기로 <span aria-hidden="true">↘</span></a>
+        <a class="next-link" href="#parts">부품 목록과 구매처 보기 <span aria-hidden="true">↘</span></a>
       </section>
     </div>
     <p id="design-status" class="sr-only" role="status"></p>
-    <section class="panel results" id="results" aria-labelledby="result-title" hidden><div class="section-head"><div><h2 id="result-title" tabindex="-1">설계 분석 결과</h2><p id="result-summary"></p></div></div><div id="result-content" class="result-grid"></div></section>
+    <section class="panel results" id="results" aria-labelledby="result-title" hidden><div class="section-head"><div><h2 id="result-title" tabindex="-1">설계 분석 결과</h2><p id="result-summary"></p></div></div><div id="result-content" class="result-grid"></div><a class="next-link result-parts-link" href="#parts" id="result-parts-link">부품 초안 보기</a></section>
     <section class="panel parts" id="parts" aria-labelledby="parts-title">
-      <div class="section-head"><span class="step" aria-hidden="true">02</span><div><h2 id="parts-title">부품 구매처 비교</h2><p>CSV의 모델명이나 제조사 부품번호를 기준으로 확인된 상품의 가격과 배송을 비교해요.</p></div></div>
-      <div class="upload-bar"><div><label for="parts-file">부품 목록 CSV</label><input type="file" id="parts-file" name="parts" accept=".csv,text/csv" aria-describedby="csv-hint" /><p class="hint" id="csv-hint">품명 열은 필수예요. 규격, 수량, 분류, 상품 링크 열은 선택이에요.</p></div><button type="button" class="secondary" id="sample-parts">예시로 확인하기</button></div>
-      <p id="parts-error" class="error" role="alert" hidden></p>
-      <details class="vendor-directory"><summary>한국에서 이용할 수 있는 전자부품 판매처 6곳</summary><ul id="vendor-list"></ul></details>
+      <div class="section-head"><span class="step" aria-hidden="true">02</span><div><h2 id="parts-title">부품 목록과 구매처</h2><p>계획서에서 만든 부품 초안을 다듬고, 상품 링크 옆에서 판매처별 단가를 비교해요.</p></div></div>
+      <div class="bom-toolbar"><p id="bom-status" role="status">계획서를 분석하면 부품 초안이 여기에 표시돼요. 부품을 바로 추가할 수도 있어요.</p><div class="bom-actions"><button type="button" class="secondary" id="download-bom" disabled>부품 목록 CSV</button><button type="button" class="primary" id="add-part"><span aria-hidden="true">＋</span> 부품 추가</button></div></div>
+      <p id="bom-announcement" class="sr-only" role="status"></p>
+      <details class="vendor-directory"><summary>비교에 포함된 전자부품 판매처</summary><p class="hint">상품 페이지에서 모델과 판매 조건을 확인한 전문몰을 비교해요. 전체 판매처 목록이나 품질·재고 보증은 아니에요.</p><ul id="vendor-list"></ul></details>
       <div id="parts-list" hidden>
-        <fieldset class="priorities" aria-describedby="ranking-hint"><legend>추천 우선순위</legend><div><label for="part-price">가격</label><select id="part-price" name="price-priority"><option value="high">상</option><option value="normal" selected>중</option><option value="low">하</option></select></div><div><label for="part-delivery">배송 시간</label><select id="part-delivery" name="delivery-priority"><option value="high">상</option><option value="normal" selected>중</option><option value="low">하</option></select></div><p class="hint" id="ranking-hint">둘 다 ‘중’이면 국내 판매처를 우선해요. 가격은 부가세·배송비를 뺀 1개 단가, 배송은 판매처 안내로 추정한 소요 시간 기준이에요. 실제 도착일과 다를 수 있어요.</p></fieldset>
-        <div class="filters"><div><label for="part-query">부품 검색</label><input id="part-query" type="search" name="q" autocomplete="off" placeholder="품명, 모델명, 규격…" /></div><div><label for="part-category">부품 분류</label><select id="part-category" name="category"><option value="">전체 분류</option></select></div><div><label for="part-store">구매처</label><select id="part-store" name="store"><option value="">전체 구매처</option></select></div><div><label for="part-type">결과 유형</label><select id="part-type" name="kind"><option value="">전체 유형</option><option value="catalog">확인된 상품</option><option value="direct">CSV 상품 링크</option><option value="search">쇼핑몰 검색</option></select></div></div>
-        <div class="table-head"><p id="parts-count" role="status"></p><button type="button" class="secondary" id="download-parts">필터 결과 CSV 저장</button></div>
+        <fieldset class="priorities" aria-describedby="ranking-hint"><legend>추천 우선순위</legend><div><label for="part-price">가격</label><select id="part-price" name="price-priority"><option value="high">상</option><option value="normal" selected>중</option><option value="low">하</option></select></div><div><label for="part-delivery">배송 시간</label><select id="part-delivery" name="delivery-priority"><option value="high">상</option><option value="normal" selected>중</option><option value="low">하</option></select></div><p class="hint" id="ranking-hint">둘 다 ‘중’이면 국내 판매처와 초보자용 자료를 우선해요. 가격과 예상 배송 기간은 결제 조건이나 실제 도착일과 다를 수 있어요.</p></fieldset>
+        <div class="filters"><div><label for="part-query">목록 검색</label><input id="part-query" type="search" name="q" autocomplete="off" placeholder="예: IMU…" /></div><div><label for="part-category">부품 분류</label><select id="part-category" name="category"><option value="">전체 분류</option></select></div><div><label for="part-store">구매처</label><select id="part-store" name="store"><option value="">전체 구매처</option></select></div><div><label for="part-type">결과 유형</label><select id="part-type" name="kind"><option value="">전체 유형</option><option value="catalog">상품·견적 링크 있음</option></select></div></div>
+        <div class="table-head"><p id="parts-count" role="status"></p><button type="button" class="secondary" id="download-parts">비교 결과 CSV</button></div>
         <div class="table-scroll" role="region" aria-label="부품별 구매처 표" tabindex="0"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col">부품 / 규격</th><th scope="col">분류</th><th scope="col">수량</th><th scope="col">상품 및 구매처</th></tr></thead><tbody id="parts-body" role="rowgroup"></tbody></table></div>
         <div class="page-controls" id="part-pages" hidden><button class="secondary" type="button" id="prev-parts">이전</button><span id="page-status" role="status"></span><button class="secondary" type="button" id="next-parts">다음</button></div>
       </div>
-      <p class="parts-note">가격과 재고는 상품 페이지를 확인한 날 기준이며 자동 갱신되지 않아요. 등록된 모델이 아니면 가격을 표시하지 않아요. 최종 가격·재고·도착일은 주문 전에 판매처에서 확인해 주세요.</p>
+      <p class="parts-note">상품 가격은 1개 기준이며 배송비는 별도예요. 확인된 경우 부가세 포함 단가로 비교하고, 그 외에는 판매처 표시가를 사용해요. 가격·재고·배송은 자동 갱신되지 않으니 주문 전에 확인해 주세요.</p>
     </section>
-    <footer>계획서 원본과 부품 CSV는 별도로 저장하지 않아요. 필요한 목록은 CSV로 내려받아 보관해 주세요.</footer>
+    <dialog id="part-picker" aria-labelledby="picker-title"><div class="picker-inner"><header class="picker-head"><h2 id="picker-title">부품 추가</h2><button type="button" class="secondary" id="close-picker">닫기</button></header>
+      <label for="catalog-query">등록된 부품 검색</label><input type="search" id="catalog-query" name="catalog-query" placeholder="예: IMU, GY-521, Arduino…" autocomplete="off" />
+      <p class="hint" id="catalog-status" role="status"></p><ul class="picker-results" id="catalog-results"></ul>
+      <details class="custom-part" id="custom-part"><summary>목록에 없는 부품 직접 입력</summary><form id="custom-form"><div><label for="custom-name">품명</label><input id="custom-name" name="name" required maxlength="100" autocomplete="off" /></div><div><label for="custom-model">모델명 (선택)</label><input id="custom-model" name="model" maxlength="80" autocomplete="off" /></div><p id="custom-error" class="error" role="alert" hidden></p><button class="secondary" id="submit-custom" type="submit">직접 입력한 부품 추가</button></form></details>
+    </div></dialog>
+    <footer>계획서와 편집한 부품 목록은 자동 저장되거나 공유되지 않아요. 필요한 목록은 CSV로 내려받아 보관해 주세요.</footer>
   </main>
   <script type="module" src="/web/main.js"></script>
 </body>
