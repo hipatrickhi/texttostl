@@ -19,3 +19,4 @@
 - 데스크톱·모바일, 저장 목록, 다른 브라우저의 접근 차단, 회전·분해·숨김, STL·CSV·JSON 다운로드와 입력 오류 안내도 확인했다.
 - 실행은 기존 npm run dev를 유지한다. 미리보기와 게시된 앱의 저장 기록은 별개다.
 - 사용자는 hominginstinct/text-to-stl 이름의 공개 GitHub 저장소에 소스 업로드를 선택했다. .baze-files의 원시 분석 결과·캡처와 비밀 값·로컬 저장 데이터는 업로드하지 않는다.
+- 이후 사용자가 hipatrickhi/texttostl로 push를 요청했다. 기존 main과 공통 이력이 없어 main은 유지하고 texttostl 원격의 feat/formlab-import 브랜치에 업로드했다. 자동 병합은 하지 않았다.
