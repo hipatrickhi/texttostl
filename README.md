@@ -4,15 +4,20 @@
 만들어 주는 사이트의 엔진 코어입니다. 설계는 `하드웨어 과제연구 AI 코파일럿 — 제품·엔진 상세 설계서.pdf`를 따릅니다.
 
 - 작업 분담: [TASKS.md](TASKS.md)
-- 지금 동작하는 것: 공유 프로젝트 그래프, 검증 관문(E13 최소 버전), E0 오케스트레이터, E1 요구사항, E2 시스템 구성
+- 지금 동작하는 것: 엔진 E0~E14, STL·STEP·3MF 생성(build123d), 배선, AI(Claude) 연결, 웹사이트
 
-## 제작 작업대 미리보기
+## 웹사이트 실행
 
-Python 3.10 이상이 있는 환경에서 `npm ci` 후 `npm run dev`로 실행합니다. 미리보기는 하나의 주소에서 화면과 설계 분석을 모두 제공합니다.
+```powershell
+pip install -r requirements-web.txt -r requirements-cad.txt
+cd frontend; npm install; npm run build; cd ..
+python -m hwcopilot.site          # http://localhost:8000
+```
 
-- 직접 입력하거나 계획서(PDF·TXT·MD)를 첨부하여 규칙 기반 설계 초안을 확인합니다. PDF는 텍스트가 포함되어 있어야 합니다.
-- 계획서를 분석하면 부품 표, 모델명, 기능 키워드에서 부품 목록 초안을 생성합니다. `＋ 부품 추가`로 IMU 등 등록 부품을 찾거나 직접 입력할 수 있으며 모델과 수량을 검토한 뒤 부품 목록 및 구매처 비교를 각각 CSV로 저장할 수 있습니다. CSV 업로드는 필요하지 않습니다. 등록된 상품의 가격·재고·배송은 확인일 기준이며 자동 갱신하지 않습니다.
-- 미리보기에서는 프로젝트를 저장하지 않고, 가격·재고·배송이나 구매 링크 유효성을 확인하지 않습니다. STL 생성 및 실제 배선은 아직 구현하지 않았습니다.
+- 첫 화면은 formlab(`frontend/`)이고, 설계를 요청하면 엔진이 부품·배선·3D 모델·STL 을 만듭니다.
+- 프로젝트 상세 화면(배선도·조립 단계·문서)은 `/p/<ID>` 입니다 (`hwcopilot/web`).
+- AI: `.env` 에 키와 `HWCOPILOT_USE_AI=1` 이 있으면 켜집니다 (설계 한 번에 수 분, 사용료 발생). 3D 모양만 AI 로 그리려면 `HWCOPILOT_AI_3D=1`.
+- 화면 개발은 [frontend/README.md](frontend/README.md), 배포는 [DEPLOY.md](DEPLOY.md).
 
 ## 구조
 

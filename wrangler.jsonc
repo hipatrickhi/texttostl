@@ -1,8 +1,0 @@
-{
-  "name": "text-to-stl-workbench",
-  "main": "hosted/workbench_worker.py",
-  "compatibility_date": "2026-09-28",
-  "compatibility_flags": ["python_workers", "disable_python_external_sdk"],
-  "build": {"command": "node scripts/build-hosted.js"},
-  "observability": {"enabled": true}
-}

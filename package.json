@@ -1,8 +1,0 @@
-{
-  "name": "text-to-stl-workbench",
-  "private": true,
-  "type": "module",
-  "scripts": {"dev": "vite", "build": "vite build", "test": "node --test web/parts.test.js"},
-  "dependencies": {"pdfjs-dist": "^5.7.284"},
-  "devDependencies": {"vite": "^7.3.0"}
-}
