@@ -1,0 +1,124 @@
+{
+  "_doc": "AI 호출 설정 (지시 3). 엔진 이름(또는 '엔진.용도')별 effort(low|medium|high)·max_tokens·timeout_s. 찾는 순서: default → 엔진 → 엔진.용도. 호출부 코드에는 effort 를 쓰지 않고 여기서 바꾼다. 설계 판단은 깊게(high), 추출은 보통(medium), 문장 다듬기는 가볍게(low).",
+  "default": {
+    "effort": "medium",
+    "max_tokens": 16000,
+    "timeout_s": 120
+  },
+  "engines": {
+    "E1": {
+      "effort": "medium",
+      "_why": "문장에서 수치 추출"
+    },
+    "E2": {
+      "effort": "high",
+      "_why": "기능 블록 판단"
+    },
+    "E3": {
+      "effort": "medium",
+      "_why": "부품 절충 설명"
+    },
+    "E3.propose": {
+      "effort": "high",
+      "_why": "카탈로그 밖 부품 제안 (설계 판단)"
+    },
+    "E4": {
+      "effort": "medium",
+      "_why": "데이터시트 인용·정규화 (CLI 배치)"
+    },
+    "E6.cad_params": {
+      "effort": "medium",
+      "_why": "템플릿 매개변수 조정"
+    },
+    "E6.cad_code": {
+      "effort": "high",
+      "timeout_s": 180,
+      "_why": "자유 형식 CAD 코드 설계"
+    },
+    "E6.cad_fix": {
+      "effort": "high",
+      "_why": "CAD 코드 오류 고치기"
+    },
+    "E9": {
+      "effort": "low",
+      "timeout_s": 60,
+      "_why": "조립 문장 다듬기"
+    },
+    "E10": {
+      "effort": "medium",
+      "_why": "앱 loop() 초안"
+    },
+    "E11": {
+      "effort": "low",
+      "timeout_s": 60,
+      "_why": "불확도 설명 문장"
+    },
+    "E14": {
+      "effort": "high",
+      "_why": "안전 위험 판단"
+    },
+    "E15": {
+      "effort": "high",
+      "_why": "설계자: 전체 초안 (도구 호출). timeout_s 는 설계자 단계 상한 DEADLINE_S 와 같게",
+      "timeout_s": 90
+    },
+    "CHAT": {
+      "effort": "medium",
+      "_why": "대화 답·수정 제안"
+    },
+    "SITE-3D": {
+      "effort": "low",
+      "timeout_s": 60,
+      "_why": "3D 개념 모양"
+    },
+    "ping": {
+      "effort": "low",
+      "max_tokens": 200,
+      "timeout_s": 30,
+      "_why": "연결 확인"
+    }
+  },
+  "budget": {
+    "_doc": "생성 한 번의 AI 시간 예산 (llm.plan_budget). expected_s 는 effort 별 호출 하나의 예상 시간 — 추정값이며 실제 API 로 잰 뒤(지시 3 완료 기준 5) 고친다. 예상 합 + reserve_s 가 budget_s 를 넘으면 downgrade_order 순서대로 downgrade 값으로 낮춘다 (가벼운 설명 호출부터, 설계 판단은 마지막). never_downgrade(안전 판단 E14)는 시간이 모자라도 낮추지 않는다 — 나머지를 다 낮춰도 넘으면 over_budget.",
+    "budget_s": 300,
+    "reserve_s": 40,
+    "expected_s": {
+      "low": 10,
+      "medium": 25,
+      "high": 60
+    },
+    "downgrade": {
+      "effort": "low",
+      "timeout_s": 45
+    },
+    "downgrade_order": [
+      "E11",
+      "E9",
+      "SITE-3D",
+      "E3",
+      "E10",
+      "E1",
+      "E6.cad_params",
+      "E3.propose",
+      "E2",
+      "E6.cad_fix",
+      "E6.cad_code",
+      "E15"
+    ],
+    "never_downgrade": [
+      "E14"
+    ],
+    "typical_calls": {
+      "E15": 1,
+      "E1": 1,
+      "E2": 1,
+      "E3": 1,
+      "E3.propose": 1,
+      "E9": 1,
+      "E10": 1,
+      "E11": 1,
+      "E14": 2,
+      "SITE-3D": 1
+    }
+  }
+}

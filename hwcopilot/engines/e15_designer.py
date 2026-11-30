@@ -139,7 +139,7 @@ class DesignerEngine(Engine):
         deadline = float(task.constraints.get("deadline_s", DEADLINE_S))
         raw = self.tool("llm.designer", self.llm.run_tools, system=_SYSTEM, prompt=prompt, tools=design_tools.TOOLS,
                         handlers=design_tools.HANDLERS, final_schema=DRAFT_SCHEMA, engine=self.code, log=g.ai_log,
-                        max_turns=MAX_TURNS, deadline_s=deadline, effort="high")
+                        max_turns=MAX_TURNS, deadline_s=deadline)
         # AI 가 켜져 있는데 실패했으면 "ok"(단계는 규칙 경로로 완료). 실패 호출은 run_tools 가 ai_log 에 남겨
         # 화면의 "AI 호출이 실패해 규칙으로 대신한 단계" 안내에 나온다. "skipped" 는 AI 꺼짐에만 쓴다 (단계 표시에서 숨김).
         if not raw:

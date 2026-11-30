@@ -301,5 +301,5 @@ def ai_scene(prompt: str, parts: list[dict[str, Any]], envs: dict[str, Any], llm
     lines = [f"- {p['id']}: {p['name']} ×{p['quantity']} ({p['category']})"
              + (f", envelope mm {envs[p['id']]}" if envs.get(p["id"]) else "") for p in parts]
     raw = llm.json(system=SYSTEM, prompt=f"요청: {prompt}\n부품:\n" + "\n".join(lines), schema=SCHEMA,
-                   engine="SITE-3D", log=log, effort="low")
+                   engine="SITE-3D", log=log)
     return _valid(raw, {p["id"] for p in parts}, log)

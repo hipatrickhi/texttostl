@@ -211,7 +211,8 @@ class FakeLLM:
         return self.on
 
     def json(self, *, system, prompt, schema, engine, log=None, **kw):
-        key = next(iter(schema.get("properties", {})), "")
+        # 어떤 호출인지 스키마의 첫 답 칸으로 구분한다 (맨 앞 reasoning 칸은 지시 3 의 판단 근거라 건너뜀)
+        key = next((k for k in schema.get("properties", {}) if k != "reasoning"), "")
         self.calls.append({"engine": engine, "key": key, "prompt": prompt})
         if log is not None:
             log.append({"engine": engine, "prompt": prompt, "response": "{}"})

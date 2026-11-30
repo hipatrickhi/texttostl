@@ -21,8 +21,10 @@ import logging
 import os
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
 
 DEFAULT_MODEL = "claude-opus-5-5"
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
@@ -68,6 +70,30 @@ REASONS = {
     "bad_key": "Anthropic 키(sk-ant-)가 아님 — 게이트웨이 주소 ANTHROPIC_BASE_URL 이 필요합니다 (키를 보내지 않았습니다)",
     "client_error": "AI 클라이언트를 만들지 못함 (자세한 내용은 서버 로그)",
 }
+
+SETTINGS_FILE = Path(__file__).resolve().parent / "data" / "ai_settings.json"
+EFFORTS = ("low", "medium", "high")
+
+
+@lru_cache(maxsize=1)
+def ai_settings() -> dict[str, Any]:
+    """data/ai_settings.json (한 번만 읽는다. 시험에서 바꾸면 ai_settings.cache_clear(); settings_for.cache_clear())."""
+    return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=None)
+def settings_for(engine: str, purpose: str = "") -> dict[str, Any]:
+    """엔진(·용도)의 호출 설정 {effort, max_tokens, timeout_s}. default → 엔진 → '엔진.용도' 순서로 덮는다."""
+    cfg = ai_settings()
+    out = dict(cfg.get("default") or {})
+    eng = cfg.get("engines") or {}
+    for key in ([engine, f"{engine}.{purpose}"] if purpose else [engine]):
+        out.update({k: v for k, v in (eng.get(key) or {}).items() if not k.startswith("_")})
+    if out.get("effort") not in EFFORTS:
+        out["effort"] = "medium"
+    out["max_tokens"] = int(out.get("max_tokens") or 16000)
+    out["timeout_s"] = float(out.get("timeout_s") or 120)
+    return out
 
 
 class LLM:
@@ -133,37 +159,46 @@ class LLM:
         return self._client.beta.messages.create(**params)  # type: ignore[union-attr]
 
     def json(self, *, system: str, prompt: str, schema: dict[str, Any], engine: str,
-             log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
-        """스키마에 맞는 JSON 하나를 돌려준다. 실패/거절이면 None."""
+             log: list[dict[str, Any]] | None = None, effort: str | None = None,
+             purpose: str = "") -> dict[str, Any] | None:
+        """스키마에 맞는 JSON 하나를 돌려준다. 실패/거절이면 None.
+        effort·max_tokens·timeout 은 data/ai_settings.json 의 (engine, purpose) 설정. effort 를 넘기면 그 값이 우선."""
         if not self.available():
             return None
         import anthropic
 
+        st = settings_for(engine, purpose)
+        effort = effort or st["effort"]
+
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                 "system": system, "prompt": prompt}
+                                 "effort": effort, "system": system, "prompt": prompt}
+        t0 = time.monotonic()
         try:
             resp = self._create(
                 model=MODEL,
-                max_tokens=16000,
+                max_tokens=st["max_tokens"],
+                timeout=st["timeout_s"],
                 output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
             )
         except anthropic.APIStatusError as e:
             entry["error"] = f"{e.status_code}: {e.message}"
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
         except anthropic.APIConnectionError as e:
             entry["error"] = f"connection: {e}"
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
         except anthropic.AnthropicError as e:  # 인증 정보를 못 찾음 등 — 엔진은 규칙 기반으로 계속
             entry["error"] = f"client: {e}"
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
 
+        _timed(entry, t0)
         entry["request_id"] = getattr(resp, "_request_id", None)
         entry["stop_reason"] = resp.stop_reason
+        entry.update(usage_fields(resp))
         _served_by(entry, resp)
         if resp.stop_reason == "refusal":
             entry["error"] = ERR_REFUSAL
@@ -171,6 +206,10 @@ class LLM:
             return None
         text = "".join(b.text for b in resp.content if b.type == "text")
         entry["response"] = text
+        if resp.stop_reason == "max_tokens":   # 출력 상한에서 잘린 JSON — 조용히 버리지 않고 기록
+            entry["error"] = ERR_TRUNCATED
+            _append(log, entry)
+            return None
         try:
             out = json.loads(text)
         except json.JSONDecodeError:
@@ -185,7 +224,8 @@ class LLM:
         return run_tools(self, **kwargs)
 
     def cite(self, *, pdf_bytes: bytes, prompt: str, engine: str,
-             log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
+             log: list[dict[str, Any]] | None = None, effort: str | None = None,
+             purpose: str = "") -> dict[str, Any] | None:
         """PDF 를 인용 기능을 켜고 읽힌다. {"text", "citations": [{"cited_text", "page"}]} 또는 None.
         인용은 구조화 출력과 같은 요청에 쓸 수 없으므로 여기서는 output_config.format 을 쓰지 않는다."""
         if not self.available():
@@ -194,12 +234,18 @@ class LLM:
 
         import anthropic
 
+        st = settings_for(engine, purpose)
+        effort = effort or st["effort"]
+
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                 "prompt": prompt, "document": f"PDF {len(pdf_bytes)} bytes", "citations": True}
+                                 "effort": effort, "prompt": prompt, "document": f"PDF {len(pdf_bytes)} bytes",
+                                 "citations": True}
+        t0 = time.monotonic()
         try:
             resp = self._create(
                 model=MODEL,
-                max_tokens=16000,
+                max_tokens=st["max_tokens"],
+                timeout=st["timeout_s"],
                 output_config={"effort": effort},
                 messages=[{"role": "user", "content": [
                     {"type": "document", "citations": {"enabled": True},
@@ -210,13 +256,20 @@ class LLM:
             )
         except anthropic.AnthropicError as e:   # API 오류·연결 오류·인증 정보 없음
             entry["error"] = str(e)
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
+        _timed(entry, t0)
         entry["request_id"] = getattr(resp, "_request_id", None)
         entry["stop_reason"] = resp.stop_reason
+        entry.update(usage_fields(resp))
         _served_by(entry, resp)
         if resp.stop_reason == "refusal":
             entry["error"] = ERR_REFUSAL
+            _append(log, entry)
+            return None
+        if resp.stop_reason == "max_tokens":   # 잘린 인용 답 — 일부만 읽힌 표를 쓰지 않는다
+            entry["error"] = ERR_TRUNCATED
+            entry["response"] = "".join(b.text for b in resp.content if b.type == "text")
             _append(log, entry)
             return None
         text_parts, cites = [], []
@@ -282,6 +335,88 @@ def ai_usage(log: list[dict[str, Any]] | None) -> dict[str, dict[str, int]]:
 def _append(log: list[dict[str, Any]] | None, entry: dict[str, Any]) -> None:
     if log is not None:
         log.append(entry)
+
+
+def plan_budget(active: dict[str, int] | None = None, settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """생성 한 번의 AI 시간 예산 (Vercel 함수 300초). 순수 함수 — 요청 경로에는 아직 끼우지 않았다.
+
+    active   = {"엔진" 또는 "엔진.용도": 호출 수}. 없으면 설정의 budget.typical_calls (웹 생성 한 번의 보통 호출).
+    settings = ai_settings() 와 같은 모양 (시험용). 호출 하나의 예상 시간 = budget.expected_s[effort] (timeout_s 를 넘지 않게).
+    예상 합 + reserve_s(규칙 엔진·CAD 등 AI 밖 시간) 가 budget_s 를 넘으면 downgrade_order 순서대로
+    effort 를 downgrade.effort(low) 로, timeout_s 를 downgrade.timeout_s 이하로 낮춘다.
+    안전 판단(budget.never_downgrade, 기본 E14)은 downgrade_order 에 들어 있어도 낮추지 않는다 — 시간 때문에
+    안전 위험 판단을 얕게 만들지 않는다. 나머지를 다 낮춰도 넘으면 over_budget=True.
+    돌려줌: {budget_s, reserve_s, total_s(낮춘 뒤 예상), before_s, worst_s(모든 호출이 timeout 까지), fits, over_budget,
+             downgraded:[키], calls:{키: {n, effort, timeout_s, expected_s}}}."""
+    cfg = settings if settings is not None else ai_settings()
+    b = cfg.get("budget") or {}
+    limit, reserve = float(b.get("budget_s", 300)), float(b.get("reserve_s", 0))
+    exp = {"low": 10.0, "medium": 25.0, "high": 60.0, **(b.get("expected_s") or {})}
+    low = {"effort": "low", "timeout_s": 45.0, **(b.get("downgrade") or {})}
+    active = dict(active if active is not None else b.get("typical_calls") or {})
+    protected = set(b.get("never_downgrade", ["E14"])) | {"E14"}   # 안전 판단은 설정에서 빠져도 지킨다
+
+    def resolve(key: str) -> dict[str, Any]:
+        out = dict(cfg.get("default") or {})
+        eng = cfg.get("engines") or {}
+        parts = key.split(".", 1)
+        for k in ([parts[0], key] if len(parts) == 2 else [key]):
+            out.update({kk: vv for kk, vv in (eng.get(k) or {}).items() if not kk.startswith("_")})
+        out["effort"] = out.get("effort") if out.get("effort") in EFFORTS else "medium"
+        out["timeout_s"] = float(out.get("timeout_s") or 120)
+        return out
+
+    calls = {k: {"n": int(n), **{x: resolve(k)[x] for x in ("effort", "timeout_s")}} for k, n in active.items() if n}
+
+    def total() -> float:
+        s = 0.0
+        for c in calls.values():
+            c["expected_s"] = min(float(exp.get(c["effort"], 25.0)), c["timeout_s"])
+            s += c["n"] * c["expected_s"]
+        return s
+
+    before = total()
+    downgraded = []
+    for key in b.get("downgrade_order") or []:
+        if total() + reserve <= limit:
+            break
+        c = calls.get(key)
+        if c is None or key in protected or key.split(".", 1)[0] in protected:
+            continue
+        new_t = min(c["timeout_s"], float(low["timeout_s"]))
+        if min(float(exp.get(low["effort"], 25.0)), new_t) >= c["expected_s"]:
+            continue   # 낮춰도 예상 시간이 줄지 않는다 (이미 low) — 그대로 둔다
+        c["effort"], c["timeout_s"] = low["effort"], new_t
+        downgraded.append(key)
+    after = total()
+    return {"budget_s": limit, "reserve_s": reserve, "before_s": round(before, 1), "total_s": round(after, 1),
+            "worst_s": round(sum(c["n"] * c["timeout_s"] for c in calls.values()), 1),
+            "fits": after + reserve <= limit, "over_budget": after + reserve > limit, "downgraded": downgraded,
+            "calls": calls}
+
+
+REASONING_MAX = 600
+
+
+def reasoning_note(ai: Any) -> str:
+    """판단 호출의 reasoning 칸 → Decision 근거에 붙일 꼬리 (" | AI 근거: …"). 없거나 비면 "".
+    reasoning 은 ai_log(응답 원문)와 Decision 근거에만 남기고 화면 본문에는 싣지 않는다."""
+    r = ai.get("reasoning") if isinstance(ai, dict) else None
+    r = " ".join(str(r).split())[:REASONING_MAX] if r else ""
+    return f" | AI 근거: {r}" if r else ""
+
+
+def _timed(entry: dict[str, Any], t0: float) -> dict[str, Any]:
+    """요청에 걸린 시간 (오류여도 남긴다)."""
+    entry["duration_ms"] = int((time.monotonic() - t0) * 1000)
+    return entry
+
+
+def usage_fields(resp: Any) -> dict[str, Any]:
+    """응답 usage 의 토큰 수 (없으면 None). ai_log 의 공통 칸 — json()·cite()·run_tools 가 같이 쓴다."""
+    u = getattr(resp, "usage", None)
+    return {k: getattr(u, k, None) if u is not None else None
+            for k in ("input_tokens", "output_tokens", "cache_read_input_tokens")}
 
 
 def _served_by(entry: dict[str, Any], resp: Any) -> None:
@@ -354,7 +489,7 @@ def _main(argv: list[str]) -> int:
     out = llm.json(system="연결 확인용이다. 요청대로 짧게 답한다.", prompt='{"ok": true} 를 그대로 돌려줘.',
                    schema={"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"],
                            "additionalProperties": False},
-                   engine="ping", log=log, effort="low")
+                   engine="ping", log=log)
     e = log[-1] if log else {}
     if out and out.get("ok") is True:
         print(f"호출 성공: request_id={e.get('request_id')}" + (f", 응답 모델 {e['served_by']}" if e.get("served_by") else ""))

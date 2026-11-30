@@ -20,6 +20,7 @@ from typing import Any
 
 from ..ai_discard import record_discard
 from ..services import domain
+from ..llm import reasoning_note
 from .base import Engine, RunResult, Task
 
 MAX_RULE_PASSES = 10
@@ -82,17 +83,18 @@ def block_links(roles: set[str]) -> list[dict[str, str]]:
     return [r for r in domain.common()["link_rules"] if r["from_role"] in roles and r["to_role"] in roles]
 
 
-_AI_SCHEMA = {
+_AI_SCHEMA = {   # reasoning 이 맨 앞: 블록을 고르기 전에 판단 근거부터 쓰게 한다 (600자, Decision 근거로만 저장)
     "type": "object",
-    "properties": {"blocks": {"type": "array", "items": {
+    "properties": {"reasoning": {"type": "string"}, "blocks": {"type": "array", "items": {
         "type": "object",
         "properties": {"role": {"type": "string"}, "name": {"type": "string"}, "why": {"type": "string"}},
         "required": ["role", "name", "why"], "additionalProperties": False}}},
-    "required": ["blocks"], "additionalProperties": False,
+    "required": ["reasoning", "blocks"], "additionalProperties": False,
 }
 _AI_SYSTEM = ("너는 하드웨어 시스템 구성 보조다. 이미 있는 블록 목록과 사용자 설명을 보고, 설명에 분명히 "
               "필요하다고 적힌 기능 중 목록에 없는 것만 블록으로 제안한다. 전원·모터 드라이버 같은 보조 블록은 "
-              "규칙 검사기가 채우므로 제안하지 않는다. role 은 영어 snake_case.")
+              "규칙 검사기가 채우므로 제안하지 않는다. role 은 영어 snake_case. "
+              "reasoning 에는 먼저 설명의 기능을 어떻게 나눴는지 판단 근거를 600자 이내로 쓴다.")
 
 
 def blocks_from_draft(draft: dict[str, Any], pattern: list[dict[str, Any]],
@@ -171,10 +173,12 @@ class ArchitectureEngine(Engine):
 
         # 2) (선택) AI 가 문장에서 추가 블록 제안 -> 추정 표시
         ai_used = bool(draft and draft.get("blocks"))
+        ai_note = ""
         if self.llm.available() and not ai_used:
             prompt = f"설명: {brief_text}\n이미 있는 블록: {[b['role'] for b in planned]}"
             ai = self.tool("llm.blocks", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=_AI_SCHEMA,
                            engine=self.code, log=g.ai_log)
+            ai_note = reasoning_note(ai)
             for b in (ai or {}).get("blocks", []):
                 b = {**b, "role": norm_role(b["role"])}   # "Light Sensor" -> light_sensor
                 if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", b["role"]):  # 형식이 틀린 제안은 버린다
@@ -215,7 +219,7 @@ class ArchitectureEngine(Engine):
                 if not b["spec"]["feasible"]:
                     b["verified"] = "calculated"
 
-        p = self.new_patch("기능 블록 분해와 완전성 검사", ai=ai_used)
+        p = self.new_patch("기능 블록 분해와 완전성 검사" + ai_note, ai=ai_used)
         role_ref: dict[str, str] = {}
         for i, b in enumerate(planned):
             satisfies = b.pop("satisfies")

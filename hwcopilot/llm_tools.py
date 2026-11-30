@@ -6,6 +6,7 @@
 
 ai_log 약속 (다른 엔진·문서와 함께 씀):
   - 모델 요청 1회 = kind 없는 일반 항목 {engine, model, turn, effort, request_id, stop_reason, tokens, duration_ms,
+    input_tokens, output_tokens, cache_read_input_tokens (llm.usage_fields — json()·cite() 와 같은 칸),
     response?(마지막 턴), error?}. system·prompt 전문은 turn 0 에만. → "AI 호출 수" 로 센다.
   - 도구 실행 1회 = {engine, kind:"tool_turn", turn, tool, ok, duration_ms} → 세지 않는다.
   - 시간 상한으로 요청을 보내지 않았으면 {engine, kind:"skipped", turn, reason} → 세지 않는다.
@@ -48,14 +49,19 @@ def _run_handler(handlers: dict[str, Callable[[Any], Any]], name: str, args: Any
 def run_tools(llm: Any, *, system: str, prompt: str, tools: list[dict[str, Any]],
               handlers: dict[str, Callable[[Any], Any]], final_schema: dict[str, Any], engine: str,
               log: list[dict[str, Any]] | None = None, max_turns: int = 8, deadline_s: float | None = None,
-              effort: str = "high", max_tokens: int = 16000) -> dict[str, Any] | None:
+              effort: str | None = None, max_tokens: int | None = None, purpose: str = "") -> dict[str, Any] | None:
     """도구를 쓰며 생각한 뒤 final_schema 에 맞는 dict 를 돌려준다. 실패면 None.
-    max_turns = 도구를 쓸 수 있는 턴 수 (마지막 구조화 출력 턴은 따로). deadline_s = 전체 시간 상한(초)."""
+    max_turns = 도구를 쓸 수 있는 턴 수 (마지막 구조화 출력 턴은 따로). deadline_s = 전체 시간 상한(초).
+    effort·max_tokens·요청당 timeout 은 data/ai_settings.json 의 (engine, purpose) 설정 (넘긴 인자가 우선)."""
     if not llm.available():
         return None
     import anthropic
 
-    from .llm import MODEL
+    from .llm import MODEL, settings_for
+
+    st = settings_for(engine, purpose)
+    effort = effort or st["effort"]
+    max_tokens = max_tokens or st["max_tokens"]
 
     start = time.monotonic()
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
@@ -71,12 +77,13 @@ def run_tools(llm: Any, *, system: str, prompt: str, tools: list[dict[str, Any]]
         if final:
             params["tool_choice"] = {"type": "none"}
             params["output_config"] = {"effort": effort, "format": {"type": "json_schema", "schema": final_schema}}
+        params["timeout"] = st["timeout_s"]
         if deadline_s is not None:
             left = deadline_s - (time.monotonic() - start)
             if left <= 1:
                 add({"engine": engine, "kind": "skipped", "turn": turn, "reason": "시간 상한"})
                 return None
-            params["timeout"] = left
+            params["timeout"] = min(left, st["timeout_s"])
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                  "turn": turn, "effort": effort, "final": final}
         if turn == 0:
@@ -95,8 +102,9 @@ def run_tools(llm: Any, *, system: str, prompt: str, tools: list[dict[str, Any]]
             entry["error"] = f"client: {e}"[:300]
         entry["duration_ms"] = int((time.monotonic() - t0) * 1000)
         if resp is not None:
+            from .llm import usage_fields
             entry.update(request_id=getattr(resp, "_request_id", None), stop_reason=resp.stop_reason,
-                         tokens=_usage(resp))
+                         tokens=_usage(resp), **usage_fields(resp))   # tokens 는 예전 칸 (호환), 나머지는 공통 칸
             if resp.stop_reason == "refusal":
                 entry["error"] = ERR_REFUSAL
             elif resp.stop_reason == "max_tokens":
