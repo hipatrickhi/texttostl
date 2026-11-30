@@ -154,8 +154,9 @@ def refresh_design(pid: str, graph: Any) -> dict[str, Any] | None:
         return None
     design = to_design(graph, pid, rec.get("prompt", ""), ai=False)
     old = rec.get("design") or {}
-    if any(e.get("engine") == "SITE-3D" and not e.get("error") and not e.get("kind")
-           and e.get("stop_reason") != "refusal" for e in graph.ai_log)             and old.get("primitives"):
+    ai_scene = any(e.get("engine") == "SITE-3D" and not e.get("error") and not e.get("kind")
+                   and e.get("stop_reason") != "refusal" for e in graph.ai_log)
+    if ai_scene and old.get("primitives"):
         design["primitives"] = old["primitives"]
         if old.get("dimensions"):
             design["dimensions"] = old["dimensions"]
