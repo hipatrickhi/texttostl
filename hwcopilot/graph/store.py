@@ -20,6 +20,22 @@ from typing import Any, Iterable
 from .schema import EDGE_KINDS, NON_PROPAGATING_EDGES, NODE_TYPES, prefix_of
 
 
+_ATOMS = (str, int, float, bool, type(None))
+
+
+def _copy_data(x: Any) -> Any:
+    """JSON 모양 데이터(dict·list·tuple·원자값)의 빠른 깊은 복사. 그 밖의 객체는 copy.deepcopy."""
+    if isinstance(x, _ATOMS):
+        return x
+    if type(x) is dict:
+        return {k: _copy_data(v) for k, v in x.items()}
+    if type(x) is list:
+        return [_copy_data(v) for v in x]
+    if type(x) is tuple:
+        return tuple(_copy_data(v) for v in x)
+    return copy.deepcopy(x)
+
+
 @dataclass
 class Patch:
     """에이전트가 그래프를 바꾸는 유일한 길 (graph.propose_patch).
@@ -125,7 +141,19 @@ class ProjectGraph:
         return out
 
     def snapshot(self) -> "ProjectGraph":
-        return copy.deepcopy(self)
+        """시험 반영용 사본 (관문 G-007, E5 ERC). 노드·프로필은 깊은 복사, 기록(events·ai_log·rejections)은 새 목록.
+        기록은 추가만 되고 이미 들어간 항목은 고치지 않으므로 항목을 공유해도 원본이 바뀌지 않는다.
+        copy.deepcopy(self) 는 기록까지 매번 복사해 프로젝트가 길어질수록 패치마다 느려졌다."""
+        g = ProjectGraph.__new__(ProjectGraph)
+        g.__dict__.update(self.__dict__)
+        g.nodes = {k: _copy_data(v) for k, v in self.nodes.items()}
+        g.edges = set(self.edges)
+        g.events = list(self.events)
+        g.ai_log = list(self.ai_log)
+        g.rejections = list(self.rejections)
+        g.profile = _copy_data(self.profile)
+        g._counters = dict(self._counters)
+        return g
 
     def state_hash(self) -> str:
         """설계 상태(노드+연결)의 내용 해시. 같은 설계면 같은 해시 (재현 패키지·감사용)."""

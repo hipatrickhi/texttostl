@@ -149,7 +149,23 @@ class PartsEngine(Engine):
                     return blocks[r]["spec"].get("qty", 1)
         return int(blocks[role]["spec"].get("qty", 1))
 
+    def _best(self, part: dict[str, Any], domestic_only: bool) -> dict[str, Any] | None:
+        """catalog.best_offer 의 실행 안 캐시 (조합 탐색에서 같은 부품을 수만 번 묻는다)."""
+        cache = self.__dict__.setdefault("_offer_cache", {})
+        key = (part["id"], domestic_only)
+        if key not in cache:
+            cache[key] = catalog.best_offer(part, domestic_only)
+        return cache[key]
+
     def _build_sel(self, combo: dict[str, dict], blocks: dict[str, dict]) -> dict[str, dict]:
+        # 결합 역할만으로 정해지므로(독립 역할과 무관) 같은 조합은 한 번만 계산하고 사본을 돌려준다
+        cache = self.__dict__.setdefault("_sel_cache", {})
+        key = tuple((r, p["id"]) for r, p in combo.items())
+        if key not in cache:
+            cache[key] = self._build_sel_raw(combo, blocks)
+        return {r: dict(v) for r, v in cache[key].items()}
+
+    def _build_sel_raw(self, combo: dict[str, dict], blocks: dict[str, dict]) -> dict[str, dict]:
         sel = {r: {"part": p, "qty": int(blocks[r]["spec"].get("qty", 1))} for r, p in combo.items()}
         if "esc" in sel:
             sel["esc"]["qty"] = self._qty("esc", blocks, {})
@@ -162,7 +178,7 @@ class PartsEngine(Engine):
     def _cost(self, sel: dict[str, dict], domestic_only: bool, which: int | None = None) -> float:
         total = 0.0
         for x in sel.values():
-            o = catalog.best_offer(x["part"], domestic_only)
+            o = self._best(x["part"], domestic_only)
             total += (_mid(o) if which is None else o["price_krw"][which]) * x["qty"]
         return total
 
@@ -172,7 +188,7 @@ class PartsEngine(Engine):
         indep = [r for r in cands if r not in coupled]
 
         def cheap_first(parts: list) -> list:
-            return sorted(parts, key=lambda p: (catalog.best_offer(p, domestic_only)["price_krw"][0], p["id"]))
+            return sorted(parts, key=lambda p: (self._best(p, domestic_only)["price_krw"][0], p["id"]))
 
         # 조합 수가 상한을 넘을 때만 역할별 후보를 싼 순서로 줄인다 (최소 TOP_K 개는 유지하려 함)
         k = max((len(cands[r]) for r in coupled), default=1)
@@ -189,7 +205,7 @@ class PartsEngine(Engine):
             mine = [i for i in res["issues"] if role in i["roles"]]
             errs = sum(i["severity"] == "error" for i in mine)
             warns = sum(i["severity"] == "warning" for i in mine)
-            o = catalog.best_offer(part, domestic_only)
+            o = self._best(part, domestic_only)
             qwiic = 1 if part.get("tags", {}).get("qwiic") else 0
             return (errs, warns, not o["domestic"], o["price_krw"][0] - 2000 * qwiic, part["id"])
 
@@ -202,8 +218,10 @@ class PartsEngine(Engine):
 
         indep_sel = {r: {"part": cheap_first(cands[r])[0], "qty": int(blocks[r]["spec"].get("qty", 1))} for r in indep}
         results: list[dict[str, Any]] = []
+        used_indep = indep_sel
         for _round in range(2):  # 독립 역할을 고른 뒤 한 번 더 조합 탐색 (로직 레일 부하가 바뀌므로)
             results = []
+            used_indep = indep_sel
             for combo_parts in itertools.product(*pools):
                 sel = self._build_sel(dict(zip(coupled, combo_parts)), blocks)
                 sel.update({r: dict(v) for r, v in indep_sel.items()})
@@ -214,26 +232,35 @@ class PartsEngine(Engine):
             indep_sel = {r: v for r, v in choose_indep({r: v for r, v in best["sel"].items() if r in coupled}).items()
                          if r in indep}
 
-        for r in results:  # 마지막 독립 선택으로 다시 평가
-            for role, v in indep_sel.items():
-                r["sel"][role] = dict(v)
-            r.update(compat.evaluate(r["sel"], self._ctx))
+        def sig(s: dict[str, dict]) -> list[tuple]:
+            return sorted((r, v["part"]["id"], v["qty"]) for r, v in s.items())
+
+        if sig(indep_sel) != sig(used_indep):  # 마지막 독립 선택이 바뀌었을 때만 다시 평가 (같으면 결과도 같다)
+            for r in results:
+                for role, v in indep_sel.items():
+                    r["sel"][role] = dict(v)
+                r.update(compat.evaluate(r["sel"], self._ctx))
         valid = [r for r in results if not any(i["severity"] == "error" for i in r["issues"])]
         pool = valid or results
         n_err = lambda r: sum(i["severity"] == "error" for i in r["issues"])  # noqa: E731
         min_err = min(n_err(r) for r in pool)
         pool = [r for r in pool if n_err(r) == min_err]
-        base_cost = min(self._cost(r["sel"], domestic_only) for r in pool) or 1.0
+        # 조합마다 비용·정렬 키를 한 번만 계산한다 (min 세 번이 같은 값을 거듭 계산하지 않게)
+        mid = {id(r): self._cost(r["sel"], domestic_only) for r in pool}
+        base_cost = min(mid.values()) or 1.0
+        rec_cache: dict[int, tuple] = {}
 
         def rec_key(r: dict) -> tuple:
-            warns = sum(i["severity"] == "warning" for i in r["issues"])
-            overseas = sum(not catalog.best_offer(x["part"], domestic_only)["domestic"] for x in r["sel"].values())
-            return (self._cost(r["sel"], domestic_only) / base_cost + 0.15 * warns + 0.3 * overseas,
-                    sorted(x["part"]["id"] for x in r["sel"].values()))
+            if id(r) not in rec_cache:
+                warns = sum(i["severity"] == "warning" for i in r["issues"])
+                overseas = sum(not self._best(x["part"], domestic_only)["domestic"] for x in r["sel"].values())
+                rec_cache[id(r)] = (mid[id(r)] / base_cost + 0.15 * warns + 0.3 * overseas,
+                                    sorted(x["part"]["id"] for x in r["sel"].values()))
+            return rec_cache[id(r)]
 
         def perf_key(r: dict) -> tuple:
             m = min(r["margins"].values()) if r["margins"] else 0.0
-            return (-m, self._cost(r["sel"], domestic_only))
+            return (-m, mid[id(r)])
 
         return {
             "valid": bool(valid),
@@ -266,6 +293,7 @@ class PartsEngine(Engine):
             locked["controller"] = want
             self._requested["controller"] = req["controller"]["id"]
 
+        self._offer_cache, self._sel_cache = {}, {}   # 실행마다 새로 (카탈로그·사이징이 바뀌었을 수 있음)
         self._ctx = self.tool("calc.sizing", self._sizing, req, blocks)
         cands, custom, missing = self.tool("catalog.search_many", self._candidates, blocks, domestic_only, locked)
         sel = self.tool("select", self._select, cands, blocks, domestic_only) if cands else None

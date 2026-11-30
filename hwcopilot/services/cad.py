@@ -311,42 +311,89 @@ def kernel_available() -> bool:
 
 def run(template: str, kernel: str, params: dict[str, Any], name: str, timeout_s: int = 180) -> dict[str, Any]:
     """cad.run: 형상을 만들고 파일을 산출물 저장소에 넣는다."""
-    geom = build(kernel, params)
+    return run_many([(template, kernel, params, name)], timeout_s)[0]
+
+
+# 여러 부품을 build123d 프로세스 하나에서 차례로 만든다. build123d(OCP) import 가 프로세스마다 약 10초라서
+# 부품마다 프로세스를 띄우면 그 비용이 부품 수만큼 든다. 부품마다 자기 폴더에서 같은 part.py 를 __main__ 으로 실행하고,
+# 출력·오류는 그 폴더의 파일에 따로 남겨 결과를 부품별로 나눈다 (한 부품이 실패해도 나머지는 그대로).
+_BATCH_DRIVER = '''
+import contextlib, io, os, runpy, sys, traceback
+for d in sys.argv[1:]:
+    os.chdir(d)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            runpy.run_path("part.py", run_name="__main__")
+    except BaseException:
+        with open("err.txt", "w", encoding="utf-8") as f:
+            f.write(buf.getvalue() + traceback.format_exc())
+    with open("out.txt", "w", encoding="utf-8") as f:
+        f.write(buf.getvalue())
+'''
+
+
+def run_many(jobs: list[tuple[str, str, dict[str, Any], str]], timeout_s: int = 180) -> list[dict[str, Any]]:
+    """cad.run 여러 개를 한 번에: [(template, kernel, params, name)] → 같은 순서의 run 결과.
+    결과는 부품마다 cad.run 을 따로 부른 것과 같다 (같은 소스는 저장소 캐시를 쓰고, 나머지만 한 프로세스에서 만든다)."""
     st = artifacts.store()
-    src = source(template, kernel, params)
-    files = [st.put(src, f"{name}.py", "py"), st.put(render_svg(geom, name), f"{name}.svg", "svg")]
-    out: dict[str, Any] = {"kernel": "builtin", "geometry": geom, "files": files, "measured": None, "error": None}
-    if not kernel_available():
-        return out
-    key = "cadrun-" + hashlib.sha256(src.encode("utf-8")).hexdigest()
-    hit = st.recall(key)
-    if hit and all(st.get(f) is not None for f in hit["files"]):  # 같은 소스는 다시 실행하지 않는다 (부품당 수 초)
-        files += [{**f, "name": f"{name}.{f['format']}"} for f in hit["files"]]
-        out.update(measured=hit["measured"], kernel="build123d")
-        return out
-    with tempfile.TemporaryDirectory() as d:
-        script = Path(d) / "part.py"
-        script.write_text(src, encoding="utf-8")
+    outs: list[dict[str, Any]] = []
+    todo: list[tuple[int, str, str, str]] = []   # (번호, 이름, 소스, 캐시 키)
+    use_kernel = kernel_available()
+    for template, kernel, params, name in jobs:
+        geom = build(kernel, params)
+        src = source(template, kernel, params)
+        files = [st.put(src, f"{name}.py", "py"), st.put(render_svg(geom, name), f"{name}.svg", "svg")]
+        out: dict[str, Any] = {"kernel": "builtin", "geometry": geom, "files": files, "measured": None, "error": None}
+        outs.append(out)
+        if not use_kernel:
+            continue
+        key = "cadrun-" + hashlib.sha256(src.encode("utf-8")).hexdigest()
+        hit = st.recall(key)
+        if hit and all(st.get(f) is not None for f in hit["files"]):  # 같은 소스는 다시 실행하지 않는다 (부품당 수 초)
+            files += [{**f, "name": f"{name}.{f['format']}"} for f in hit["files"]]
+            out.update(measured=hit["measured"], kernel="build123d")
+            continue
+        todo.append((len(outs) - 1, name, src, key))
+    if not todo:
+        return outs
+    with tempfile.TemporaryDirectory() as root:
+        dirs = []
+        for k, (_i, _name, src, _key) in enumerate(todo):
+            d = Path(root) / f"p{k}"
+            d.mkdir()
+            (d / "part.py").write_text(src, encoding="utf-8")
+            dirs.append(d)
+        driver = Path(root) / "driver.py"
+        driver.write_text(_BATCH_DRIVER, encoding="utf-8")
+        proc_err, timed_out = "", False
         try:
-            pr = subprocess.run([sys.executable, str(script)], cwd=d, capture_output=True, text=True,
-                                timeout=timeout_s, encoding="utf-8")
+            pr = subprocess.run([sys.executable, str(driver), *map(str, dirs)], cwd=root, capture_output=True,
+                                text=True, timeout=timeout_s * len(todo), encoding="utf-8")
+            proc_err = (pr.stderr or pr.stdout or "").strip()
         except subprocess.TimeoutExpired:
-            out["error"] = f"build123d 실행 시간 초과 ({timeout_s}s)"
-            return out
-        line = next((ln for ln in pr.stdout.splitlines() if ln.startswith("HWCOPILOT_MEASURE ")), None)
-        if pr.returncode != 0 or line is None:
-            out["error"] = (pr.stderr or pr.stdout).strip()[-800:]
-            return out
-        out["measured"] = json.loads(line.split(" ", 1)[1])
-        out["kernel"] = "build123d"
-        made = []
-        for ext in ("step", "stl", "3mf"):
-            p = Path(d) / f"part.{ext}"
-            if p.exists():
-                made.append(st.put(_deterministic(p.read_bytes(), ext), f"{name}.{ext}", ext))
-        files += made
-        st.remember(key, {"files": made, "measured": out["measured"]})
-    return out
+            timed_out = True
+        for (i, name, _src, key), d in zip(todo, dirs):
+            out = outs[i]
+            text = (d / "out.txt").read_text(encoding="utf-8") if (d / "out.txt").exists() else ""
+            err = (d / "err.txt").read_text(encoding="utf-8") if (d / "err.txt").exists() else ""
+            line = next((ln for ln in text.splitlines() if ln.startswith("HWCOPILOT_MEASURE ")), None)
+            if err or line is None:
+                if timed_out and not err and not text:
+                    out["error"] = f"build123d 실행 시간 초과 ({timeout_s}s)"
+                else:
+                    out["error"] = (err or text or proc_err).strip()[-800:]
+                continue
+            out["measured"] = json.loads(line.split(" ", 1)[1])
+            out["kernel"] = "build123d"
+            made = []
+            for ext in ("step", "stl", "3mf"):
+                p = d / f"part.{ext}"
+                if p.exists():
+                    made.append(st.put(_deterministic(p.read_bytes(), ext), f"{name}.{ext}", ext))
+            out["files"] += made
+            st.remember(key, {"files": made, "measured": out["measured"]})
+    return outs
 
 
 _STEP_TIME = re.compile(rb"(FILE_NAME\('[^']*',')\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")

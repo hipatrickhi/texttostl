@@ -203,9 +203,11 @@ class Orchestrator:
 
     def enqueue_stale(self, reason: str, include_e1: bool = True) -> None:
         """stale 노드의 소유 엔진만, 단계 순서대로 다시 돌린다."""
-        stale_owners = {n.get("owner") for n in self.graph.nodes.values() if n.get("status") == "stale"}
-        stale_owners |= {e for n in self.graph.nodes.values() if n.get("status") == "stale"
-                         for e in owners_of(n["type"]) if e != "*"}
+        stale_owners: set[Any] = set()
+        for n in self.graph.nodes.values():   # 한 번 훑으며 stale 노드의 실제 소유자와 소유 가능 엔진을 모은다
+            if n.get("status") == "stale":
+                stale_owners.add(n.get("owner"))
+                stale_owners.update(e for e in owners_of(n["type"]) if e != "*")
         order = [e for _s, _l, es in STAGES for e in es]
         # 요구사항이 바뀌면 E1 도 다시 (실현성 재계산)
         targets = (["E1"] if include_e1 else []) + [e for e in dict.fromkeys(order) if e in stale_owners and e != "E1"]
@@ -263,13 +265,19 @@ class Orchestrator:
     def _enqueue_changed_inputs(self) -> None:
         last = self.graph.profile.get("last_run_rev", {})
         order = [e for _s, _l, es in STAGES for e in es] + ALWAYS_AFTER
+        # 노드를 한 번만 훑어 (종류, 소유자)별 가장 최근 rev 를 모은다 (엔진마다 그래프 전체를 다시 훑지 않게)
+        newest_by: dict[str, dict[Any, int]] = {}
+        for n in self.graph.nodes.values():
+            per = newest_by.setdefault(n["type"], {})
+            o, r = n.get("owner"), n.get("rev_updated", 0)
+            if r > per.get(o, -1):
+                per[o] = r
         for code in dict.fromkeys(order):
             cls = self.registry.get(code)
             types = getattr(cls, "inputs", ()) if cls else ()
             if not types or code not in last:
                 continue
-            newest = max((n.get("rev_updated", 0) for n in self.graph.nodes.values()
-                          if n["type"] in types and n.get("owner") != code), default=0)
+            newest = max((r for t in types for o, r in newest_by.get(t, {}).items() if o != code), default=0)
             if newest > last[code]:
                 self.queue.append(Job(code, Task("inputs_changed"), "입력 변경"))
 

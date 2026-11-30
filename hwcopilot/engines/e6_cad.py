@@ -813,13 +813,15 @@ class CadEngine(Engine):
         p = self.new_patch("전용 부품 설계 (템플릿 + 매개변수, 커널 실행, 형상 검사)", ai=ai_used)
         ref = {k: (existing[k]["id"] if k in existing else f"$c{i}") for i, k in enumerate(by_key)}
         cref = {k: (cads[k]["id"] if k in cads else f"$s{i}") for i, k in enumerate(by_key)}
+        # 커널 실행은 모든 템플릿 부품을 한 번에 (build123d 프로세스 하나, 도구 호출 1회)
+        jobs = [(d["template"], d["kernel"], d["params"], d["key"].replace(":", "_")) for d in designs if not d.get("ai_run")]
+        runs = iter((self.tool("cad.run", cad.run_many, jobs) if self._tool_calls < self._max_tool_calls
+                     else cad.run_many(jobs)) if jobs else [])
         for d in designs:
-            args = (d["template"], d["kernel"], d["params"], d["key"].replace(":", "_"))
-            # 부품 수만큼 부르므로 상한(12회) 안에서만 도구 호출로 센다 (mfg.route 와 같은 방식) — 부품이 많아도 실패하지 않게
             if d.get("ai_run"):  # 이미 실행·측정함 (cad_ai.run_code)
                 run = {"kernel": "build123d", "files": d["ai_run"]["files"], "measured": None, "error": None}
             else:
-                run = self.tool("cad.run", cad.run, *args) if self._tool_calls < self._max_tool_calls else cad.run(*args)
+                run = next(runs)
             if run["measured"]:
                 d["checks"] = cad.inspect(d["geom"], d["limits"], self._probes(d, by_key), run["measured"])
             mat = cad.material(d["material"])
