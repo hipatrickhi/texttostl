@@ -18,7 +18,6 @@ from __future__ import annotations
 import itertools
 import json
 import math
-import time
 from typing import Any
 
 from ..ai_discard import record_discard
@@ -561,10 +560,7 @@ class PartsEngine(Engine):
         for pr in (ai or {}).get("proposals", []):
             inst, reason = _proposal_inst(pr, ask, blocks)
             if inst is None:
-                # TODO: ai_discard.record_discard 로 교체
-                g.ai_log.append({"engine": self.code, "kind": "discarded",
-                                 "item": json.dumps(pr, ensure_ascii=False)[:200], "reason": reason,
-                                 "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
+                record_discard(g.ai_log, self.code, pr, reason)
                 continue
             out[blocks[pr["block"]]["id"]] = inst
             ask.pop(pr["block"], None)            # 한 블록에 제안 하나
