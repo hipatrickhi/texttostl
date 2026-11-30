@@ -117,3 +117,148 @@ def test_gate_accepts_draft_from_e15_rejects_e2():
     assert not bad.ok and any(i["rule_id"] == "G-003" for i in bad.issues)
     nodes = build_view(g, "design")["nodes"]
     assert any(n["type"] == "DesignDraft" for n in (nodes.values() if isinstance(nodes, dict) else nodes))
+
+
+# ---------------------------------------------------------------- 2-C run_tools (가짜 client)
+from types import SimpleNamespace as NS  # noqa: E402
+
+import pytest  # noqa: E402
+
+from hwcopilot.llm import LLM  # noqa: E402
+
+FINAL_SCHEMA = {"type": "object", "properties": {"blocks": {"type": "array"}}, "required": ["blocks"],
+                "additionalProperties": False}
+
+
+def tool_use(i, name, args):
+    return NS(type="tool_use", id=f"tu_{i}", name=name, input=args)
+
+
+def reply(stop, *blocks, text=None):
+    content = list(blocks) + ([NS(type="text", text=text)] if text is not None else [])
+    return NS(stop_reason=stop, content=content, usage=NS(input_tokens=100, output_tokens=20), _request_id="req_x")
+
+
+class FakeClient:
+    """beta.messages.create 를 흉내 낸다. replies 를 순서대로 돌려주고(예외면 던짐) 받은 요청을 남긴다."""
+
+    def __init__(self, replies, sleep=0.0):
+        self.replies, self.requests, self.sleep = list(replies), [], sleep
+        self.beta = NS(messages=NS(create=self.create))
+
+    def create(self, **params):
+        import copy
+        self.requests.append(copy.deepcopy(params))
+        if self.sleep:
+            import time
+            time.sleep(self.sleep)
+        r = self.replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def fake_llm(replies, **kw):
+    pytest.importorskip("anthropic")
+    m = LLM(enabled=False)
+    m.enabled, m._client = True, FakeClient(replies, **kw)
+    return m
+
+
+def recorder(calls):
+    def make(name):
+        def h(args):
+            calls.append(name)
+            return {"tool": name, "args": args}
+        return h
+    return {n: make(n) for n in dt.HANDLERS}
+
+
+def bad_request(msg):
+    import anthropic
+    import httpx2
+    resp = httpx2.Response(400, request=httpx2.Request("POST", "https://gw.example/v1/messages"))
+    return anthropic.BadRequestError(msg, response=resp, body=None)
+
+
+def test_run_tools_two_calls_then_final():
+    m = fake_llm([
+        reply("tool_use", tool_use(1, "catalog_search", {"role": "motor_driver"})),
+        reply("tool_use", tool_use(2, "check_power", {"parts": []})),
+        reply("end_turn", text="다 봤어요"),
+        reply("end_turn", text='{"blocks": [{"role": "drive_motor"}]}'),
+    ])
+    calls, log = [], []
+    out = m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=recorder(calls), final_schema=FINAL_SCHEMA,
+                      engine="E15", log=log)
+    assert out == {"blocks": [{"role": "drive_motor"}]}
+    assert calls == ["catalog_search", "check_power"]
+    reqs = m._client.requests
+    assert len(reqs) == 4
+    calls_log = [e for e in log if "kind" not in e]
+    turns_log = [e for e in log if e.get("kind") == "tool_turn"]
+    assert len(calls_log) == len(reqs) and len(turns_log) == len(calls)   # 요청 수 = 기록, 핸들러 수 = tool_turn
+    assert all("error" not in e for e in calls_log) and calls_log[0]["prompt"] == "p" and "prompt" not in calls_log[1]
+    assert calls_log[0]["tokens"] == {"input": 100, "output": 20}
+    # 도구 턴은 format 없이, 마지막 턴만 tool_choice none + format
+    assert all("format" not in r["output_config"] for r in reqs[:3])
+    assert reqs[3]["tool_choice"] == {"type": "none"} and reqs[3]["output_config"]["format"]["schema"] == FINAL_SCHEMA
+    # 두 번째 요청에 첫 도구 결과가 tool_result 로 실려 있다
+    second = reqs[1]["messages"]
+    assert len(second) == 3 and second[1]["role"] == "assistant" and second[2]["content"][0]["type"] == "tool_result"
+    assert second[2]["content"][0]["tool_use_id"] == "tu_1"
+
+
+def test_run_tools_gateway_400_returns_none(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gw.example/v1")
+    m = fake_llm([bad_request("tools are not supported by this gateway")])
+    log = []
+    out = m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=dt.HANDLERS, final_schema=FINAL_SCHEMA,
+                      engine="E15", log=log)
+    assert out is None
+    assert m._server_fallback is True              # tools 거부를 fallbacks 탓으로 오인하지 않는다
+    assert [e for e in log if "kind" not in e][0]["error"].startswith("400")
+
+
+def test_fallbacks_turned_off_only_for_fallback_errors(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gw.example/v1")
+    m = fake_llm([bad_request("unknown parameter: fallbacks"), reply("end_turn", text='{"ok": true}')])
+    out = m.json(system="s", prompt="p", schema={"type": "object"}, engine="E1", log=[])
+    assert out == {"ok": True} and m._server_fallback is False
+    assert "fallbacks" in m._client.requests[0] and "fallbacks" not in m._client.requests[1]
+
+
+def test_run_tools_deadline():
+    m = fake_llm([reply("tool_use", tool_use(1, "catalog_search", {"role": "servo"}))] * 5, sleep=0.3)
+    log = []
+    out = m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=dt.HANDLERS, final_schema=FINAL_SCHEMA,
+                      engine="E15", log=log, deadline_s=1.5)
+    assert out is None
+    assert len(m._client.requests) < 5
+    assert any(e.get("kind") == "skipped" for e in log)
+    assert all(r["timeout"] <= 1.5 for r in m._client.requests)
+
+
+def test_run_tools_max_turns():
+    m = fake_llm([reply("tool_use", tool_use(i, "catalog_search", {"role": "servo"})) for i in range(3)]
+                 + [reply("end_turn", text='{"blocks": []}')])
+    calls = []
+    out = m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=recorder(calls), final_schema=FINAL_SCHEMA,
+                      engine="E15", log=[], max_turns=3)
+    assert out == {"blocks": []} and len(calls) == 3
+    last = m._client.requests[-1]
+    assert last["tool_choice"] == {"type": "none"} and len(m._client.requests) == 4
+    assert last["messages"][-1]["content"][-1]["type"] == "text"   # 결과 뒤에 최종 요청 문장
+
+
+def test_run_tools_refusal_and_bad_json():
+    m = fake_llm([reply("refusal")])
+    log = []
+    assert m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=dt.HANDLERS, final_schema=FINAL_SCHEMA,
+                       engine="E15", log=log) is None
+    assert log[-1]["error"] == "refusal"
+    m = fake_llm([reply("end_turn", text="ok"), reply("end_turn", text="not json")])
+    log = []
+    assert m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=dt.HANDLERS, final_schema=FINAL_SCHEMA,
+                       engine="E15", log=log) is None
+    assert log[-1]["error"] == "bad_json"

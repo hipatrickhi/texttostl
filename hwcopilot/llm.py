@@ -98,8 +98,9 @@ class LLM:
                 return self._client.beta.messages.create(  # type: ignore[union-attr]
                     betas=[FALLBACK_BETA], fallbacks="default", **params)
             except anthropic.BadRequestError as e:
-                if not os.environ.get("ANTHROPIC_BASE_URL"):
-                    raise                          # Claude API 직접 연결이면 진짜 요청 오류
+                msg = str(getattr(e, "message", "") or e).lower()
+                if not os.environ.get("ANTHROPIC_BASE_URL") or not ("fallback" in msg or "beta" in msg):
+                    raise   # 직접 연결이거나, 거부 이유가 fallbacks·beta 가 아니면 (예: tools 거부) 진짜 요청 오류
                 self._server_fallback = False
                 self.fallback_note = f"게이트웨이가 서버 측 대체(fallbacks)를 받지 않음: {e.message}"[:300]
         return self._client.beta.messages.create(**params)  # type: ignore[union-attr]
@@ -147,6 +148,11 @@ class LLM:
             return json.loads(text)
         except json.JSONDecodeError:
             return None
+
+    def run_tools(self, **kwargs: Any) -> dict[str, Any] | None:
+        """도구를 쓰며 생각한 뒤 구조화 출력 하나. 실패면 None. 본문은 llm_tools.run_tools."""
+        from .llm_tools import run_tools
+        return run_tools(self, **kwargs)
 
     def cite(self, *, pdf_bytes: bytes, prompt: str, engine: str,
              log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
