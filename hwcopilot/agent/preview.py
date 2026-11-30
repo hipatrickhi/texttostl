@@ -3,6 +3,7 @@
 - AI 는 끈다 (LLM(enabled=False)): 비용·시간이 없고, 같은 입력이면 같은 결과라 적용(패치 재생)이 미리보기와 같아진다.
   AI CAD 도 llm.available() 이 거짓이라 새로 부르지 않는다. AI 3D 장면은 to_design(ai=True) 에서만 돌므로 해당 없음.
 - 산출물(STL·SVG·코드)은 artifacts.scratch() 덧층에만 쓴다 — 미리보기가 디스크에 파일을 남기지 않는다.
+- runtime.previewing(): 펌웨어 컴파일을 건너뛴다 (환경변수가 아니라 문맥 변수라 다른 요청에 영향 없음).
 - 결과의 patches 는 사본에 반영된 이벤트 패치 전부 (적용할 때 같은 순서로 관문에 다시 낸다).
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ from typing import Any
 from ..engines.e0_orchestrator import Orchestrator
 from ..graph.store import ProjectGraph
 from ..llm import LLM
+from ..runtime import previewing
 from ..services import artifacts
 from .ops import OpError, describe, run_ops
 
@@ -72,7 +74,7 @@ def preview(g: ProjectGraph, ops: list[dict[str, Any]], rationale: str = "대화
     o = Orchestrator(s, LLM(enabled=False))
     out: dict[str, Any] = {"base_rev": base_rev, "base_hash": base_hash, "ops": ops,
                            "ops_text": [describe(op) for op in ops], "rationale": rationale}
-    with artifacts.scratch():
+    with artifacts.scratch(), previewing():
         bom_before = o.bom()
         n_rej = len(s.rejections)
         try:

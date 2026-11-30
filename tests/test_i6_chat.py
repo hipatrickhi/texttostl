@@ -1,6 +1,7 @@
 """대화로 묻고 고치기 (i6): 의도 분류·대화 기록·정확 복원·미리보기·적용 시험. AI 는 끈 채로 돈다."""
 import copy
 import importlib
+import json
 
 import pytest
 
@@ -178,8 +179,25 @@ def _stronger_motor(g):
     return [{"op": "swap_part", "part_id": _inst(g, "drive_motor")["id"], "catalog_id": STRONG}]
 
 
-def test_preview_does_not_touch_graph(car, tmp_path, monkeypatch):
+def _shallow_log_snapshot(self):
+    """idk-11 방식 snapshot: 노드·프로필은 깊은 복사, 기록(events·ai_log·rejections)은 목록만 새로 (항목 공유)."""
+    g = ProjectGraph.__new__(ProjectGraph)
+    g.__dict__.update(self.__dict__)
+    g.nodes = copy.deepcopy(self.nodes)
+    g.edges = set(self.edges)
+    g.events, g.ai_log, g.rejections = list(self.events), list(self.ai_log), list(self.rejections)
+    g.profile = copy.deepcopy(self.profile)
+    g._counters = dict(self._counters)
+    return g
+
+
+@pytest.mark.parametrize("shared_logs", [False, True])
+def test_preview_does_not_touch_graph(car, tmp_path, monkeypatch, shared_logs):
     g, _ = car
+    if shared_logs:
+        monkeypatch.setattr(ProjectGraph, "snapshot", _shallow_log_snapshot)
+    events_json = json.dumps(g.events, sort_keys=True, ensure_ascii=False, default=str)
+    ai_json = json.dumps(g.ai_log, sort_keys=True, ensure_ascii=False, default=str)
     monkeypatch.setenv("HWCOPILOT_DATA_DIR", str(tmp_path))
     from hwcopilot.services import artifacts
     monkeypatch.setattr(artifacts, "_STORE", artifacts.ArtifactStore(tmp_path / "artifacts"))
@@ -188,6 +206,8 @@ def test_preview_does_not_touch_graph(car, tmp_path, monkeypatch):
     assert r["ok"] and r["base_rev"] == rev and r["after_rev"] > rev
     assert (g.rev, g.state_hash(), len(g.events), g.profile) == (rev, h, n_ev, prof)
     assert not any(tmp_path.rglob("*"))                  # 산출물·대화 파일이 하나도 생기지 않는다
+    assert json.dumps(g.events, sort_keys=True, ensure_ascii=False, default=str) == events_json   # 기록 항목도 그대로
+    assert json.dumps(g.ai_log, sort_keys=True, ensure_ascii=False, default=str) == ai_json
 
 
 def test_preview_stronger_motor_shows_driver_or_power(car):
@@ -236,3 +256,23 @@ def test_ops_checked_before_gate(car):
         with pytest.raises(OpError):
             check_op(g, op)
         assert not preview(g, [op])["ok"]
+
+
+def test_preview_skips_firmware_compile(car, monkeypatch):
+    from hwcopilot.services import firmware
+    g, _ = car
+    monkeypatch.delenv("HWCOPILOT_FW_COMPILE", raising=False)
+    monkeypatch.setattr(firmware.shutil, "which", lambda tool: "/fake/" + tool)
+    calls = []
+    monkeypatch.setattr(firmware, "_compile_one", lambda *a, **k: calls.append(a) or {"ok": True, "tool": "x", "note": ""})
+    assert firmware.compiler() == "arduino-cli"          # 미리보기 밖에서는 컴파일러를 쓴다
+    r = preview(g, [{"op": "swap_part", "part_id": _inst(g, "controller")["id"], "catalog_id": "cat:mcu/esp32_devkitc"}])
+    assert r["ok"] and calls == []
+    assert firmware.compiler() == "arduino-cli"          # 문맥이 끝나면 원래대로
+    # 대조: 미리보기 문맥 없이 같은 변경을 사본에 돌리면 컴파일 함수가 불린다 (위 calls == [] 가 의미 있음)
+    from hwcopilot.agent.ops import run_ops
+    from hwcopilot.services import artifacts
+    s = g.snapshot()
+    with artifacts.scratch():
+        run_ops(Orchestrator(s), r["ops"], "대조")
+    assert calls
