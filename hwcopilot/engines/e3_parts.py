@@ -18,6 +18,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import re
 from typing import Any
 
 from ..ai_discard import record_discard
@@ -90,7 +91,7 @@ _PROPOSE_SYSTEM = ("너는 고등학생 하드웨어 프로젝트의 부품 담�
                    "unit 은 반드시 적는다 (전류는 i_typ/i_max, 전압은 v_min/v_max 처럼). 동작 전류를 알면 꼭 넣는다. "
                    "pins 는 모듈의 실제 핀 표기와 기능(정해진 어휘, 맞는 것이 없으면 other)을 적는다. "
                    "search_query 는 판매처에서 그대로 검색할 영문 검색어다. 모르는 수치는 지어내지 말고 빼라.")
-_AI_PART_FIELDS = ("origin", "key_specs", "pins", "why", "search_query")      # AI 제안 부품에만 있는 필드
+_AI_PART_FIELDS = ("origin", "key_specs", "pins", "why", "search_query", "from_draft")      # AI 제안 부품에만 있는 필드
 _CATALOG_PART_FIELDS = ("snapshot", "tier", "data_grade", "kind")           # 카탈로그 부품에만 있는 필드
 
 
@@ -556,6 +557,18 @@ class PartsEngine(Engine):
             else:
                 ask[role] = {"block": role, "name": b.get("name"), "purpose": b.get("why") or b.get("name"),
                              "why_missing": why}
+        # E15 설계 초안에 카탈로그 밖 제안이 있으면 같은 검사를 거쳐 그대로 쓴다 (같은 것을 두 번 묻지 않게)
+        draft = next(iter(g.by_type("DesignDraft")), None)
+        for x in (draft or {}).get("parts") or []:
+            pr = draft_proposal(x)
+            if pr is None or pr["block"] not in ask:
+                continue
+            inst, reason = _proposal_inst(pr, ask, blocks)
+            if inst is None:   # 칸이 모자라면 버리고 아래에서 AI 에게 다시 묻는다
+                record_discard(g.ai_log, self.code, pr, f"설계 초안 제안을 못 씀: {reason}")
+                continue
+            out[blocks[pr["block"]]["id"]] = {**inst, "from_draft": True}
+            ask.pop(pr["block"], None)
         if not ask or not self.llm.available():
             return out
         brief = next((x.get("text") for x in g.by_type("Brief")), "")
@@ -582,6 +595,26 @@ class PartsEngine(Engine):
         if changed:
             p.update(existing["id"], **changed)
 
+
+
+def draft_proposal(part: Any) -> dict[str, Any] | None:
+    """E15 초안 parts 항목의 proposal 을 _propose 응답 한 줄 모양으로 바꾼다. proposal 이 없으면 None.
+    모양 차이: 초안은 block 대신 block_role, 이유는 부품 항목의 why, key_specs.value 가 문자열,
+    maker·mpn·interfaces·pins 칸이 없다 (빈 값으로 채움 → 핀이 없으면 배선은 사람 확인으로 남는다)."""
+    if not isinstance(part, dict) or not isinstance(part.get("proposal"), dict):
+        return None
+    from .e2_architecture import norm_role
+    pr = part["proposal"]
+    specs = []
+    for s in pr.get("key_specs") or []:
+        if not isinstance(s, dict):
+            continue
+        m = re.match(r"\s*(-?\d+(?:\.\d+)?)", str(s.get("value", "")).replace(",", ""))
+        if m:
+            specs.append({"key": s.get("key"), "value": float(m.group(1)), "unit": s.get("unit")})
+    return {"block": norm_role(part.get("block_role", "")), "name": pr.get("name"), "maker": None, "mpn": None,
+            "key_specs": specs, "interfaces": [], "pins": [], "why": part.get("why"),
+            "search_query": pr.get("search_query")}
 
 
 def _proposal_inst(pr: dict[str, Any], ask: dict[str, Any], blocks: dict[str, dict[str, Any]]

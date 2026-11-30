@@ -64,3 +64,52 @@ def test_draft_bad_role_logged():
     ArchitectureEngine(g).run(Task("again"))
     logged = [e for e in g.ai_log if e.get("engine") == "E2" and e.get("kind") == "discarded"]
     assert any(e["reason"] == "역할 이름 형식" and "조도" in e["item"] for e in logged)
+
+
+# ---------------------------------------------------------------- (B) 초안의 카탈로그 밖 제안 재사용
+from hwcopilot.engines.e3_parts import draft_proposal  # noqa: E402
+
+
+def _draft_part(role, name, query="sensor module", why="이 기능을 맡는다"):
+    return {"block_role": role, "catalog_id": None, "why": why, "alternatives_rejected": [],
+            "proposal": {"name": name, "search_query": query,
+                         "key_specs": [{"key": "i_typ", "value": "20", "unit": "mA"},
+                                       {"key": "dpi", "value": "약 많음", "unit": ""}]}}
+
+
+def _mouse_with_draft(parts):
+    g = _mouse_graph()
+    draft = {"type": "DesignDraft", "functions": [], "parts": parts, "key_connections": [], "open_risks": [],
+             "blocks": [], "input_hash": "x"}
+    assert Gate(g).submit(Patch("E15", g.rev).add_node(draft)).ok
+    return g
+
+
+def test_draft_proposal_shape_converted():
+    pr = draft_proposal(_draft_part("Motion Sensor", "PAW3395 광센서 모듈"))
+    assert pr["block"] == "motion_sensor" and pr["why"] and pr["pins"] == []
+    assert pr["key_specs"] == [{"key": "i_typ", "value": 20.0, "unit": "mA"}]   # 숫자가 아닌 값은 뺌
+    assert draft_proposal({"block_role": "x", "catalog_id": "cat:a", "proposal": None}) is None
+
+
+def test_draft_proposal_used_without_second_call():
+    g = _mouse_with_draft([_draft_part("motion_sensor", "PAW3395 광센서 모듈"),
+                           _draft_part("button_input", "Omron D2FC 마이크로 스위치", query="D2FC-F-7N")])
+    fake = FakeLLM(MOUSE_PROPOSALS)
+    PartsEngine(g, fake).run(Task("again"))
+    assert fake.n("proposals") == 0                                    # 다시 묻지 않음
+    m = _inst(g, "BLK-080")
+    assert m["origin"] == "ai_proposed" and m["name"] == "PAW3395 광센서 모듈" and m["from_draft"]
+    assert m["key_specs"] == [{"key": "i_typ", "value": 20.0, "unit": "mA"}]
+    assert _inst(g, "BLK-081")["name"] == "Omron D2FC 마이크로 스위치"
+
+
+def test_incomplete_draft_proposal_falls_back_to_propose():
+    g = _mouse_with_draft([_draft_part("motion_sensor", "PAW3395 광센서 모듈", query=""),   # 검색어 없음
+                           _draft_part("button_input", "Omron D2FC 마이크로 스위치", query="D2FC-F-7N")])
+    fake = FakeLLM(MOUSE_PROPOSALS)
+    PartsEngine(g, fake).run(Task("again"))
+    asked = [c["prompt"] for c in fake.calls if c["key"] == "proposals"]
+    assert len(asked) == 1 and "motion_sensor" in asked[0] and "button_input" not in asked[0]
+    assert not _inst(g, "BLK-080").get("from_draft") and _inst(g, "BLK-081")["from_draft"]
+    assert any("설계 초안 제안을 못 씀" in e.get("reason", "") for e in g.ai_log)
