@@ -33,3 +33,34 @@ def test_excluded_block_gets_no_ai_proposal():
     asked = [c["prompt"] for c in fake.calls if c["key"] == "proposals"]
     assert asked and all("motion_sensor" not in p for p in asked)
     assert _inst(g, "BLK-080") is None and _inst(g, "BLK-081") is not None
+
+
+# ---------------------------------------------------------------- (A) 초안 블록 role 정규화
+from hwcopilot.engines.e0_orchestrator import Orchestrator  # noqa: E402
+from hwcopilot.graph import ProjectGraph  # noqa: E402
+
+
+def _with_draft(blocks, parts=None, brief="밝기를 재는 로봇카"):
+    g = ProjectGraph()
+    o = Orchestrator(g)
+    o.start(brief, {"today": "2026-11-29"})
+    draft = {"type": "DesignDraft", "functions": [], "parts": parts or [], "key_connections": [], "open_risks": [],
+             "blocks": blocks, "input_hash": "x"}
+    assert Gate(g).submit(Patch("E15", g.rev).add_node(draft)).ok
+    return g
+
+
+def test_draft_role_normalized():
+    g = _with_draft([{"role": "controller", "name": "제어 보드", "why": "두뇌"},
+                     {"role": "Light Sensor", "name": "조도 센서", "why": "밝기 측정"}])
+    ArchitectureEngine(g).run(Task("again"))
+    b = [x for x in g.by_type("FunctionBlock") if x["role"] == "light_sensor"]
+    assert len(b) == 1 and b[0]["origin"] == "designer"
+
+
+def test_draft_bad_role_logged():
+    g = _with_draft([{"role": "controller", "name": "제어 보드", "why": "두뇌"},
+                     {"role": "조도 센서", "name": "조도 센서", "why": "밝기 측정"}])
+    ArchitectureEngine(g).run(Task("again"))
+    logged = [e for e in g.ai_log if e.get("engine") == "E2" and e.get("kind") == "discarded"]
+    assert any(e["reason"] == "역할 이름 형식" and "조도" in e["item"] for e in logged)
