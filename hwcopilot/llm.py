@@ -263,6 +263,60 @@ def _append(log: list[dict[str, Any]] | None, entry: dict[str, Any]) -> None:
         log.append(entry)
 
 
+def plan_budget(active: dict[str, int] | None = None, settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """생성 한 번의 AI 시간 예산 (Vercel 함수 300초). 순수 함수 — 요청 경로에는 아직 끼우지 않았다.
+
+    active   = {"엔진" 또는 "엔진.용도": 호출 수}. 없으면 설정의 budget.typical_calls (웹 생성 한 번의 보통 호출).
+    settings = ai_settings() 와 같은 모양 (시험용). 호출 하나의 예상 시간 = budget.expected_s[effort] (timeout_s 를 넘지 않게).
+    예상 합 + reserve_s(규칙 엔진·CAD 등 AI 밖 시간) 가 budget_s 를 넘으면 downgrade_order 순서대로
+    effort 를 downgrade.effort(low) 로, timeout_s 를 downgrade.timeout_s 이하로 낮춘다.
+    돌려줌: {budget_s, reserve_s, total_s(낮춘 뒤 예상), before_s, worst_s(모든 호출이 timeout 까지), fits,
+             downgraded:[키], calls:{키: {n, effort, timeout_s, expected_s}}}."""
+    cfg = settings if settings is not None else ai_settings()
+    b = cfg.get("budget") or {}
+    limit, reserve = float(b.get("budget_s", 300)), float(b.get("reserve_s", 0))
+    exp = {"low": 10.0, "medium": 25.0, "high": 60.0, **(b.get("expected_s") or {})}
+    low = {"effort": "low", "timeout_s": 45.0, **(b.get("downgrade") or {})}
+    active = dict(active if active is not None else b.get("typical_calls") or {})
+
+    def resolve(key: str) -> dict[str, Any]:
+        out = dict(cfg.get("default") or {})
+        eng = cfg.get("engines") or {}
+        parts = key.split(".", 1)
+        for k in ([parts[0], key] if len(parts) == 2 else [key]):
+            out.update({kk: vv for kk, vv in (eng.get(k) or {}).items() if not kk.startswith("_")})
+        out["effort"] = out.get("effort") if out.get("effort") in EFFORTS else "medium"
+        out["timeout_s"] = float(out.get("timeout_s") or 120)
+        return out
+
+    calls = {k: {"n": int(n), **{x: resolve(k)[x] for x in ("effort", "timeout_s")}} for k, n in active.items() if n}
+
+    def total() -> float:
+        s = 0.0
+        for c in calls.values():
+            c["expected_s"] = min(float(exp.get(c["effort"], 25.0)), c["timeout_s"])
+            s += c["n"] * c["expected_s"]
+        return s
+
+    before = total()
+    downgraded = []
+    for key in b.get("downgrade_order") or []:
+        if total() + reserve <= limit:
+            break
+        c = calls.get(key)
+        if c is None:
+            continue
+        new_t = min(c["timeout_s"], float(low["timeout_s"]))
+        if min(float(exp.get(low["effort"], 25.0)), new_t) >= c["expected_s"]:
+            continue   # 낮춰도 예상 시간이 줄지 않는다 (이미 low) — 그대로 둔다
+        c["effort"], c["timeout_s"] = low["effort"], new_t
+        downgraded.append(key)
+    after = total()
+    return {"budget_s": limit, "reserve_s": reserve, "before_s": round(before, 1), "total_s": round(after, 1),
+            "worst_s": round(sum(c["n"] * c["timeout_s"] for c in calls.values()), 1),
+            "fits": after + reserve <= limit, "downgraded": downgraded, "calls": calls}
+
+
 REASONING_MAX = 600
 
 

@@ -236,3 +236,41 @@ def test_reasoning_note_handles_missing_and_blank():
     from hwcopilot.llm import reasoning_note
     assert reasoning_note(None) == "" and reasoning_note({"reasoning": "  "}) == ""
     assert reasoning_note({"reasoning": "a\n b"}) == " | AI 근거: a b"
+
+
+# ------------------------------------------------------------------ 3-E 300초 예산
+def _budget_cfg(**budget):
+    return {"default": {"effort": "medium", "timeout_s": 120},
+            "engines": {"E15": {"effort": "high", "timeout_s": 90}, "E2": {"effort": "high"},
+                        "E9": {"effort": "low", "timeout_s": 60}, "E14": {"effort": "high"}},
+            "budget": {"budget_s": 300, "reserve_s": 40, "expected_s": {"low": 10, "medium": 25, "high": 60},
+                       "downgrade": {"effort": "low", "timeout_s": 45},
+                       "downgrade_order": ["E9", "E1", "E14", "E2", "E15"], **budget}}
+
+
+def test_budget_downgrades():
+    from hwcopilot.llm import plan_budget
+    cfg = _budget_cfg()
+    # 예상: E15 60 + E2 60 + E14 2×60 + E1 25 + E9 10 = 275, + 여유 40 = 315 > 300
+    r = plan_budget({"E15": 1, "E2": 1, "E14": 2, "E1": 1, "E9": 1}, cfg)
+    assert r["before_s"] == 275 and not (r["before_s"] + 40 <= 300)
+    # E9 는 이미 low 라 건너뛰고, E1(medium→low, 15초 절약) 으로 260 + 40 = 300 → 맞음
+    assert r["downgraded"] == ["E1"] and r["fits"] and r["total_s"] == 260
+    assert r["calls"]["E1"]["effort"] == "low" and r["calls"]["E1"]["timeout_s"] == 45
+    assert r["calls"]["E15"]["effort"] == "high"                      # 설계자는 마지막까지 지킨다
+    assert r["worst_s"] == 90 + 45 + 2 * 120 + 120 + 60
+
+
+def test_budget_fits_without_change_and_reports_unfixable():
+    from hwcopilot.llm import plan_budget
+    ok = plan_budget({"E9": 3}, _budget_cfg())
+    assert ok["fits"] and ok["downgraded"] == [] and ok["before_s"] == ok["total_s"] == 30
+    bad = plan_budget({"E15": 10}, _budget_cfg(downgrade_order=["E2"]))   # 낮출 수 있는 것이 없으면 fits=False
+    assert not bad["fits"] and bad["downgraded"] == []
+
+
+def test_shipped_budget_fits_typical_generation():
+    from hwcopilot.llm import plan_budget
+    r = plan_budget()
+    assert r["fits"], r
+    assert r["calls"]["E15"]["effort"] == "high" and r["calls"]["E2"]["effort"] == "high"
