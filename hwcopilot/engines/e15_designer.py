@@ -24,13 +24,20 @@ MAX_TURNS = 8
 ROLE_RE = re.compile(r"[a-z][a-z0-9_]{1,40}")
 
 _NULLABLE_STR = {"anyOf": [{"type": "string"}, {"type": "null"}]}
-_PROPOSAL = {"anyOf": [{"type": "null"}, {
-    "type": "object", "additionalProperties": False, "required": ["name", "search_query", "key_specs"],
-    "properties": {"name": {"type": "string"}, "search_query": {"type": "string"},
-                   "key_specs": {"type": "array", "items": {
-                       "type": "object", "additionalProperties": False, "required": ["key", "value", "unit"],
-                       "properties": {"key": {"type": "string"}, "value": {"type": "string"},
-                                      "unit": {"type": "string"}}}}}}]}
+
+
+def _proposal_schema() -> dict[str, Any]:
+    """카탈로그 밖 부품 제안 칸 = E3 _PROPOSE_SCHEMA 의 제안 한 줄에서 block·why 를 뺀 것 (한곳에서 관리).
+    block 은 부품 항목의 block_role, 이유는 부품 항목의 why 를 쓴다."""
+    from .e3_parts import _PROPOSE_SCHEMA
+    item = _PROPOSE_SCHEMA["properties"]["proposals"]["items"]
+    props = {k: v for k, v in item["properties"].items() if k not in ("block", "why")}
+    return {"anyOf": [{"type": "null"}, {"type": "object", "additionalProperties": False,
+                                          "required": [k for k in item["required"] if k in props],
+                                          "properties": props}]}
+
+
+_PROPOSAL = _proposal_schema()
 
 
 def _obj(props: dict[str, Any]) -> dict[str, Any]:
@@ -52,7 +59,8 @@ _SYSTEM = (
     "너는 학생 하드웨어 프로젝트의 수석 설계자다. 설명과 요구사항을 보고 기능 → 블록(역할) → 부품 → 핵심 연결을 "
     "한 번에 설계한다. 도구로 카탈로그를 찾아보고, 사이징 계산기와 전원·호환성 검사로 조합을 확인한 뒤 고른다. "
     "카탈로그에 맞는 부품이 있으면 catalog_id 를 쓰고, 없으면 catalog_id 는 null 로 두고 proposal 에 실제로 살 수 있는 "
-    "구체적인 부품(이름·핵심 수치·검색어)을 적는다. 수치를 지어내지 않는다 — 도구 결과나 널리 알려진 사양만 쓴다. "
+    "구체적인 부품(이름·제조사·부품 번호·핵심 수치(숫자와 단위)·인터페이스·검색어)을 적고, 핀은 모듈의 실제 핀 표기와 "
+    "기능까지 채운다 (정해진 기능 어휘에 맞는 것이 없거나 모르면 other). 수치를 지어내지 않는다 — 도구 결과나 널리 알려진 사양만 쓴다. "
     "role 은 영어 snake_case (예: controller, drive_motor, motor_driver, power_source, power_regulation, servo, "
     "sensor_distance). 고른 이유와 버린 대안을 짧게 적고, 확인하지 못한 위험은 open_risks 에 남긴다. "
     "reasoning 은 600자 이내."

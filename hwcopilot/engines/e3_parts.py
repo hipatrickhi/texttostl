@@ -599,8 +599,8 @@ class PartsEngine(Engine):
 
 def draft_proposal(part: Any) -> dict[str, Any] | None:
     """E15 초안 parts 항목의 proposal 을 _propose 응답 한 줄 모양으로 바꾼다. proposal 이 없으면 None.
-    모양 차이: 초안은 block 대신 block_role, 이유는 부품 항목의 why, key_specs.value 가 문자열,
-    maker·mpn·interfaces·pins 칸이 없다 (빈 값으로 채움 → 핀이 없으면 배선은 사람 확인으로 남는다)."""
+    초안 proposal 은 _PROPOSE_SCHEMA 와 같은 칸이다 (block 은 부품 항목의 block_role, 이유는 부품 항목의 why).
+    옛 초안 호환: key_specs.value 가 문자열이면 앞쪽 숫자만 읽고, 없는 칸(maker·mpn·interfaces·pins)은 빈 값."""
     if not isinstance(part, dict) or not isinstance(part.get("proposal"), dict):
         return None
     from .e2_architecture import norm_role
@@ -609,12 +609,15 @@ def draft_proposal(part: Any) -> dict[str, Any] | None:
     for s in pr.get("key_specs") or []:
         if not isinstance(s, dict):
             continue
-        m = re.match(r"\s*(-?\d+(?:\.\d+)?)", str(s.get("value", "")).replace(",", ""))
-        if m:
-            specs.append({"key": s.get("key"), "value": float(m.group(1)), "unit": s.get("unit")})
-    return {"block": norm_role(part.get("block_role", "")), "name": pr.get("name"), "maker": None, "mpn": None,
-            "key_specs": specs, "interfaces": [], "pins": [], "why": part.get("why"),
-            "search_query": pr.get("search_query")}
+        v = s.get("value")
+        if isinstance(v, str):   # 옛 초안 모양
+            m = re.match(r"\s*(-?\d+(?:\.\d+)?)", v.replace(",", ""))
+            v = float(m.group(1)) if m else None
+        if v is not None:
+            specs.append({"key": s.get("key"), "value": v, "unit": s.get("unit")})
+    return {"block": norm_role(part.get("block_role", "")), "name": pr.get("name"), "maker": pr.get("maker"),
+            "mpn": pr.get("mpn"), "key_specs": specs, "interfaces": pr.get("interfaces") or [],
+            "pins": pr.get("pins") or [], "why": part.get("why"), "search_query": pr.get("search_query")}
 
 
 def _proposal_inst(pr: dict[str, Any], ask: dict[str, Any], blocks: dict[str, dict[str, Any]]

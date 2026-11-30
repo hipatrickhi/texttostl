@@ -113,3 +113,61 @@ def test_incomplete_draft_proposal_falls_back_to_propose():
     assert len(asked) == 1 and "motion_sensor" in asked[0] and "button_input" not in asked[0]
     assert not _inst(g, "BLK-080").get("from_draft") and _inst(g, "BLK-081")["from_draft"]
     assert any("설계 초안 제안을 못 씀" in e.get("reason", "") for e in g.ai_log)
+
+
+# ---------------------------------------------------------------- (C) 초안 proposal 이 E3 제안과 같은 칸 (핀·인터페이스)
+from hwcopilot.engines.e15_designer import DRAFT_SCHEMA, clean_draft  # noqa: E402
+
+from test_ai_proposed_parts import MOUSE_PINS  # noqa: E402
+
+
+def _new_shape_part(role, name, pins, interfaces, query="PAW3395 module"):
+    return {"block_role": role, "catalog_id": None, "why": "이 기능을 맡는다", "alternatives_rejected": [],
+            "proposal": {"name": name, "maker": "PixArt", "mpn": "PAW3395", "search_query": query,
+                         "key_specs": [{"key": "i_typ", "value": 20, "unit": "mA"}],
+                         "interfaces": interfaces, "pins": pins}}
+
+
+def test_draft_proposal_schema_matches_e3():
+    from hwcopilot.engines.e3_parts import PIN_FUNCTIONS, _PROPOSE_SCHEMA
+    prop = DRAFT_SCHEMA["properties"]["parts"]["items"]["properties"]["proposal"]["anyOf"][1]
+    e3 = _PROPOSE_SCHEMA["properties"]["proposals"]["items"]["properties"]
+    assert set(prop["properties"]) == set(e3) - {"block", "why"}
+    assert prop["properties"]["pins"]["items"]["properties"]["function"]["enum"] == list(PIN_FUNCTIONS)
+    assert prop["properties"]["key_specs"]["items"]["properties"]["value"]["type"] == "number"
+
+
+def test_draft_proposal_with_pins_wires():
+    from hwcopilot.engines.e5_wiring import WiringEngine
+    from hwcopilot.services import wiring
+    raw = {"reasoning": "", "functions": [], "key_connections": [], "open_risks": [],
+           "blocks": [{"role": "motion_sensor", "name": "움직임 감지", "why": ""},
+                      {"role": "button_input", "name": "클릭 버튼", "why": ""}],
+           "parts": [_new_shape_part("motion_sensor", "PAW3395 광센서 모듈", MOUSE_PINS, ["I2C"]),
+                     _new_shape_part("button_input", "Omron D2FC 마이크로 스위치",
+                                     [{"name": "COM", "function": "gnd"}, {"name": "NO", "function": "digital_out"}],
+                                     [], query="D2FC-F-7N")]}
+    draft, dropped = clean_draft(raw)          # E15 가 저장할 모양 그대로
+    assert not dropped and draft["parts"][0]["proposal"]["pins"] == MOUSE_PINS
+    g = _mouse_with_draft(draft["parts"])
+    fake = FakeLLM(MOUSE_PROPOSALS)
+    PartsEngine(g, fake).run(Task("again"))
+    assert fake.n("proposals") == 0
+    m = _inst(g, "BLK-080")
+    assert m["from_draft"] and m["pins"] == MOUSE_PINS and m["interfaces"] == [{"kind": "I2C"}]
+    assert m["maker"] == "PixArt" and m["mpn"] == "PAW3395" and m["key_specs"][0]["value"] == 20
+    res = WiringEngine(g).run(Task("recheck"))
+    assert res.status == "ok", res.message
+    nets = [n for n in g.by_type("Net") if any(wiring.base_id(x) == m["id"] for x in n["members"])]
+    names = {n["name"] for n in nets}
+    assert {"I2C0_SDA", "I2C0_SCL"} <= names
+    assert all(n["note"] == "실물의 인쇄 표기를 확인하세요" for n in nets)
+
+
+def test_old_draft_shape_still_accepted():
+    g = _mouse_with_draft([_draft_part("motion_sensor", "PAW3395 광센서 모듈"),
+                           _draft_part("button_input", "Omron D2FC 마이크로 스위치", query="D2FC-F-7N")])
+    PartsEngine(g, FakeLLM(MOUSE_PROPOSALS)).run(Task("again"))
+    m = _inst(g, "BLK-080")
+    assert m["from_draft"] and m["pins"] == [] and m["interfaces"] == [] and m["maker"] is None
+    assert m["key_specs"] == [{"key": "i_typ", "value": 20.0, "unit": "mA"}]
