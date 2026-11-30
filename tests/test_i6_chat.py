@@ -158,3 +158,81 @@ def test_restore_keeps_schema_check():
     p = restore_patch(g, snap)
     p.ops.append({"op": "update_fields", "id": _inst(g, "controller")["id"], "fields": {"type": "Brief"}})
     assert not o.gate.submit(p).ok                        # id·type 은 복원도 못 바꾼다
+
+
+# ---------------------------------------------------------------- 6-C 미리보기
+from hwcopilot.agent.ops import OpError, check_op  # noqa: E402
+from hwcopilot.agent.preview import preview  # noqa: E402
+from hwcopilot.engines.e13_verify import register_rule, unregister_rule  # noqa: E402
+
+STRONG = "cat:motor/jga25_370_12v_300"
+
+
+@pytest.fixture(scope="module")
+def car():
+    g, o = _new("장애물을 피하는 로봇카")
+    return g, o
+
+
+def _stronger_motor(g):
+    return [{"op": "swap_part", "part_id": _inst(g, "drive_motor")["id"], "catalog_id": STRONG}]
+
+
+def test_preview_does_not_touch_graph(car, tmp_path, monkeypatch):
+    g, _ = car
+    monkeypatch.setenv("HWCOPILOT_DATA_DIR", str(tmp_path))
+    from hwcopilot.services import artifacts
+    monkeypatch.setattr(artifacts, "_STORE", artifacts.ArtifactStore(tmp_path / "artifacts"))
+    rev, h, n_ev, prof = g.rev, g.state_hash(), len(g.events), copy.deepcopy(g.profile)
+    r = preview(g, _stronger_motor(g))
+    assert r["ok"] and r["base_rev"] == rev and r["after_rev"] > rev
+    assert (g.rev, g.state_hash(), len(g.events), g.profile) == (rev, h, n_ev, prof)
+    assert not any(tmp_path.rglob("*"))                  # 산출물·대화 파일이 하나도 생기지 않는다
+
+
+def test_preview_stronger_motor_shows_driver_or_power(car):
+    g, _ = car
+    r = preview(g, _stronger_motor(g))
+    roles = {c["role"] for c in r["parts_changed"]}
+    assert "drive_motor" in roles and roles & {"motor_driver", "power_source", "power_regulation"}
+    motor = next(c for c in r["parts_changed"] if c["role"] == "drive_motor")
+    assert motor["before"]["catalog_id"] == "cat:motor/tt_1_48" and motor["after"]["catalog_id"] == STRONG
+    assert r["bom_diff_krw"][0] != 0 and r["patches"] and r["patches"][0]["actor"] == "user"
+
+
+def test_preview_reports_new_safety_issue(car):
+    g, _ = car
+    r = preview(g, [{"op": "add_block", "role": "propeller", "name": "프로펠러"}])
+    assert r["ok"]
+    assert any(i["rule_id"] and i["owner"] == "E14" for i in r["new_safety_issues"]), r["new_issues"]
+    assert all(i["safety"] for i in r["new_safety_issues"])
+
+
+def test_preview_gate_reject_returns_reason(car):
+    g, _ = car
+    req = next(r for r in g.by_type("Requirement") if r["metric"] == "speed")
+
+    def no_fast(graph):
+        return [{"rule_id": "T-FAST", "severity": "error", "targets": [r["id"]], "message": "속도 목표가 너무 큼"}
+                for r in graph.by_type("Requirement") if r.get("metric") == "speed" and r.get("target", 0) > 10]
+    register_rule("test.no_fast", no_fast)
+    try:
+        rev = g.rev
+        r = preview(g, [{"op": "set_requirement", "req_id": req["id"], "target": 50}])
+    finally:
+        unregister_rule("test.no_fast")
+    assert not r["ok"] and "속도 목표가 너무 큼" in r["reason"] and g.rev == rev
+    assert r["gate_issues"] and "T-FAST" in r["gate_issues"][0]["rules"]
+
+
+def test_ops_checked_before_gate(car):
+    g, _ = car
+    bad = [{"op": "delete_everything"},
+           {"op": "swap_part", "part_id": _inst(g, "drive_motor")["id"], "catalog_id": "cat:batt/lipo_3s_2200"},
+           {"op": "swap_part", "part_id": _inst(g, "drive_motor")["id"], "catalog_id": "cat:없음"},
+           {"op": "set_requirement", "req_id": "REQ-999", "target": 1},
+           {"op": "add_block", "role": "Bad Role!", "name": "x"}]
+    for op in bad:
+        with pytest.raises(OpError):
+            check_op(g, op)
+        assert not preview(g, [op])["ok"]

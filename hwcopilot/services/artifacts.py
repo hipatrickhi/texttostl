@@ -11,8 +11,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 class ArtifactStore:
@@ -73,11 +75,38 @@ class ArtifactStore:
         return out
 
 
+class _Overlay(ArtifactStore):
+    """쓰기는 메모리에만, 읽기는 메모리 → 바탕 저장소 순. 미리보기(사본 실행)가 디스크에 파일을 남기지 않게 한다."""
+
+    def __init__(self, base: ArtifactStore) -> None:
+        super().__init__(None)
+        self.base = base
+
+    def get(self, ref: dict[str, Any] | str) -> bytes | None:
+        got = super().get(ref)
+        return got if got is not None else self.base.get(ref)
+
+    def recall(self, key: str) -> Any:
+        got = super().recall(key)
+        return got if got is not None else self.base.recall(key)
+
+
 _STORE = ArtifactStore(os.environ.get("HWCOPILOT_ARTIFACTS") or None)
+_SCRATCH: ContextVar[ArtifactStore | None] = ContextVar("artifact_scratch", default=None)
 
 
 def store() -> ArtifactStore:
-    return _STORE
+    return _SCRATCH.get() or _STORE
+
+
+@contextmanager
+def scratch() -> Iterator[ArtifactStore]:
+    """이 블록 안(같은 문맥)의 store() 는 메모리 덧층을 돌려준다. 호출하는 쪽 코드는 그대로 store() 를 쓴다."""
+    token = _SCRATCH.set(_Overlay(store()))
+    try:
+        yield _SCRATCH.get()  # type: ignore[misc]
+    finally:
+        _SCRATCH.reset(token)
 
 
 def configure(root: str | Path | None) -> ArtifactStore:
