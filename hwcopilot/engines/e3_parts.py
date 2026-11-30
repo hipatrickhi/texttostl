@@ -257,6 +257,45 @@ class PartsEngine(Engine):
             "performance": min(pool, key=perf_key),
         }
 
+    # ------------------------------------------------------------------ E15 설계 초안 부품
+    def _apply_draft(self, sel: dict[str, Any], cands: dict[str, list], blocks: dict[str, dict],
+                     domestic_only: bool, locked: dict[str, str]) -> dict[str, dict[str, Any]]:
+        """초안이 고른 카탈로그 부품으로 후보를 좁혀 다시 탐색한다. 오류 없는 조합이면 sel["recommended"] 를 그것으로
+        바꾸고(저예산·고성능 안은 그대로), 아니면 일반 탐색 결과를 두고 이유를 남긴다. {역할: {catalog_id, kept, note}}"""
+        draft = next(iter(self.graph.by_type("DesignDraft")), None)
+        picks = {x["block_role"]: x for x in (draft or {}).get("parts", [])
+                 if x.get("catalog_id") and x["block_role"] in cands and x["block_role"] not in locked}
+        if not picks:
+            return {}
+        notes: dict[str, dict[str, Any]] = {}
+        narrowed = dict(cands)
+        for role, x in picks.items():
+            part = next((c for c in cands[role] if c["id"] == x["catalog_id"]), None)
+            if part is None:
+                notes[role] = {"catalog_id": x["catalog_id"], "kept": False,
+                               "note": f"초안과 다르게 고른 이유({role}): {x['catalog_id']} 이 조건(국내 재고·사양 태그)에 맞지 않음"}
+            else:
+                narrowed[role] = [part]
+        live = {r: x for r, x in picks.items() if r not in notes}
+        if not live:
+            return notes
+        trial = self.tool("select.draft", self._select, narrowed, blocks, domestic_only)
+        best = trial["recommended"]
+        errors = [i for i in best["issues"] if i["severity"] == "error"]
+        if trial["valid"] and not errors:
+            sel["recommended"] = best
+            for role, x in live.items():
+                notes[role] = {"catalog_id": x["catalog_id"], "kept": True,
+                               "note": f"초안 선택 유지({role}): {x['catalog_id']} — {x.get('why', '')}".rstrip(" —")}
+            return notes
+        why = "; ".join(f"{i['rule']} {i['message']}" for i in errors)[:300] or "오류 없는 조합이 없음"
+        for role, x in live.items():
+            mine = [i for i in errors if role in i["roles"]]
+            notes[role] = {"catalog_id": x["catalog_id"], "kept": False,
+                           "note": f"초안과 다르게 고른 이유({role}): {x['catalog_id']} — "
+                                   + ("; ".join(f"{i['rule']} {i['message']}" for i in mine)[:300] if mine else why)}
+        return notes
+
     # ------------------------------------------------------------------ 실행
     def execute(self, task: Task) -> RunResult:
         g = self.graph
@@ -284,6 +323,8 @@ class PartsEngine(Engine):
         self._ctx = self.tool("calc.sizing", self._sizing, req, blocks)
         cands, custom, missing = self.tool("catalog.search_many", self._candidates, blocks, domestic_only, locked)
         sel = self.tool("select", self._select, cands, blocks, domestic_only) if cands else None
+        # E15 설계 초안의 부품: 호환성 검사를 통과하면 권장안으로 유지, 아니면 이유를 남긴다 (사용자 고정이 우선)
+        draft_notes = self._apply_draft(sel, cands, blocks, domestic_only, locked) if sel else {}
 
         chosen_tier = "recommended"
         over_budget = False
@@ -292,6 +333,9 @@ class PartsEngine(Engine):
                 chosen_tier = "budget"
                 over_budget = self._cost(sel["budget"]["sel"], domestic_only, 0) > budget
         final = sel[chosen_tier] if sel else None
+        for role, n in draft_notes.items():   # 예산 때문에 저예산 안을 고르면 초안 유지가 아니다
+            if n["kept"] and final and final["sel"][role]["part"]["id"] != n["catalog_id"]:
+                n.update(kept=False, note=f"초안과 다르게 고른 이유({role}): 예산을 넘어 저예산 안을 고름")
 
         # (선택) AI 절충 설명 — 숫자는 만들지 않고, 결과 블록 ID 를 검증해서만 쓴다
         explain: dict[str, str] = {}
@@ -302,7 +346,9 @@ class PartsEngine(Engine):
                            engine=self.code, log=g.ai_log)
             explain = {e["block"]: e["text"] for e in (ai or {}).get("explanations", []) if e["block"] in summary}
 
-        p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사", ai=bool(explain))
+        p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사"
+                           + "".join("\n- " + n["note"] for n in draft_notes.values()),
+                           ai=bool(explain) or bool(draft_notes))
         p.calcs.extend(self._ctx["calcs"])
         if final:
             p.calcs.extend(final["calcs"])
@@ -312,6 +358,8 @@ class PartsEngine(Engine):
             role, bid = b["role"], b["id"]
             spec_node: dict[str, Any] = {"type": "PartSpec", "block": bid, "role": role,
                                          "domestic_only": domestic_only, "explanation": explain.get(bid)}
+            if role in draft_notes:
+                spec_node["designer"] = draft_notes[role]
             if role in custom:
                 spec_node.update(options=[], make="E6", unverified=False, reason=custom[role], verified="rule")
                 self._upsert(p, existing_spec.get(bid), spec_node)

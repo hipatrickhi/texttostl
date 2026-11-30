@@ -471,3 +471,71 @@ def test_e2_without_draft_unchanged():
     before = {b["role"]: (b["origin"], b["spec"]) for b in g.by_type("FunctionBlock")}
     ArchitectureEngine(g).run(Task("recheck"))
     assert {b["role"]: (b["origin"], b["spec"]) for b in g.by_type("FunctionBlock")} == before
+
+
+# ---------------------------------------------------------------- 2-G E3 가 초안 부품 우선
+from hwcopilot.engines.e3_parts import PartsEngine  # noqa: E402
+
+
+def draft_with_parts(parts):
+    roles = {"controller", "drive_motor", "motor_driver", "power_source", "chassis", "power_regulation",
+             "power_protection"}
+    return dict(ROVER_DRAFT, blocks=[{"role": r, "name": r, "why": ""} for r in sorted(roles)],
+                parts=[{"block_role": r, "catalog_id": c, "proposal": None, "why": f"{r} 이유",
+                        "alternatives_rejected": []} for r, c in parts.items()])
+
+
+def chosen(g):
+    return {p["role"]: p.get("catalog_id") for p in g.by_type("PartInstance")}
+
+
+def spec_of(g, role):
+    return next(s for s in g.by_type("PartSpec") if s["role"] == role)
+
+
+def test_e3_keeps_compatible_draft_part():
+    g = run(ROVER)
+    base = chosen(g)
+    want = {"drive_motor": "cat:motor/jga25_370_12v_300", "motor_driver": "cat:driver/tb6612fng_module",
+            "power_source": "cat:batt/lipo_3s_2200"}
+    assert any(base[r] != c for r, c in want.items())
+    inject_draft(g, draft_with_parts(want))
+    r = PartsEngine(g).run(Task("recheck"))
+    assert r.status == "ok", r.message
+    got = chosen(g)
+    assert all(got[role] == c for role, c in want.items()), got
+    assert spec_of(g, "motor_driver")["designer"]["kept"] is True
+    assert spec_of(g, "motor_driver")["valid_combo"] is True
+    assert any("초안 선택 유지(motor_driver)" in (d.get("why") or "") for d in g.by_type("Decision"))
+    # 저예산·고성능 대안은 그대로 남는다
+    tiers = {o["tier"] for o in spec_of(g, "drive_motor")["options"]}
+    assert tiers == {"recommended", "budget", "performance"}
+
+
+def test_e3_overrides_bad_draft_with_reason():
+    g = run(ROVER)
+    bad = {"motor_driver": "cat:driver/drv8833_module", "power_source": "cat:batt/lipo_3s_2200"}
+    assert dt.check_compat({"parts": [{"role": r, "catalog_id": c} for r, c in bad.items()]
+                            + [{"role": "drive_motor", "catalog_id": "cat:motor/tt_1_48", "qty": 2}]})["ok"] is False
+    inject_draft(g, draft_with_parts(bad))
+    r = PartsEngine(g).run(Task("recheck"))
+    assert r.status == "ok", r.message
+    got = chosen(g)
+    assert (got["motor_driver"], got["power_source"]) != (bad["motor_driver"], bad["power_source"])
+    note = spec_of(g, "motor_driver")["designer"]
+    assert note["kept"] is False and "초안과 다르게 고른 이유(motor_driver)" in note["note"]
+    assert "CMP-" in note["note"]
+    assert any("초안과 다르게 고른 이유" in (d.get("why") or "") for d in g.by_type("Decision"))
+    assert spec_of(g, "motor_driver")["valid_combo"] is True
+
+
+def test_user_lock_beats_draft():
+    from hwcopilot.graph import Patch as P
+    g = run(ROVER)
+    drv = next(p for p in g.by_type("PartInstance") if p["role"] == "motor_driver")
+    Gate(g).submit(P("user", g.rev).add_node({"type": "Decision", "what": "고정", "why": "사용자"})
+                   .update(drv["id"], locked_fields=["catalog_id"]))
+    inject_draft(g, draft_with_parts({"motor_driver": "cat:driver/tb6612fng_module"}))
+    PartsEngine(g).run(Task("recheck"))
+    assert chosen(g)["motor_driver"] == drv["catalog_id"]
+    assert "designer" not in spec_of(g, "motor_driver")
