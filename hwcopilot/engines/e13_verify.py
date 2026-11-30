@@ -404,7 +404,9 @@ class Gate:
                         issues.append(_issue("G-002", f"필수 필드는 지울 수 없음: {nid}.{req_hit}", [nid], op=i,
                                              field=",".join(req_hit)))
                     # id·type·owner·rev·decision 은 그래프가 관리한다 (type 을 바꾸면 소유권 검사를 빠져나감)
-                    sys_hit = sorted(k for k in set(fields) | set(unset) if k in _SYSTEM_FIELDS
+                    # 정확 복원(patch.restore)은 그 시점의 owner·rev·decision 값을 되돌려 놓는다 (id·type 은 그대로 막음)
+                    sys_keys = ("id", "type") if patch.restore else _SYSTEM_FIELDS
+                    sys_hit = sorted(k for k in set(fields) | set(unset) if k in sys_keys
                                      and (k in unset or fields.get(k) != node.get(k)))
                     if sys_hit:
                         issues.append(_issue("G-002", f"관리 필드는 바꿀 수 없음: {nid}.{sys_hit}", [nid], op=i,
@@ -641,7 +643,7 @@ class Gate:
         if any(i["severity"] == "error" for i in issues):
             return self._reject(patch, issues)
 
-        if patch.revert_of is None:
+        if patch.revert_of is None and not patch.restore:
             had_ops = bool(patch.ops)
             issues += self._mark_sources(patch)
             if had_ops and not patch.ops:     # 바뀔 것이 없음: 반영하지 않음 (rev=None, graph_rev=현재)
@@ -658,12 +660,16 @@ class Gate:
             trial._apply(patch)
             after = run_rules(trial)
             new_errors = [i for i in after if i["severity"] == "error" and key(i) not in before_err]
-            if new_errors:
+            if new_errors and patch.restore:
+                # 정확 복원: 돌아가려는 상태는 이미 관문을 통과했던 상태다. 그 시점에 있던 error 는 막지 않고 경고로 알린다.
+                issues += [{**i, "severity": "warning", "message": f"(복원 시점에 있던 문제) {i['message']}"}
+                           for i in new_errors]
+            elif new_errors:
                 return self._reject(patch, issues + new_errors)
             issues += [i for i in after if i["severity"] != "error" and key(i) not in before_any]
 
         decision_id = None
-        if patch.rationale:
+        if patch.rationale and not patch.restore:     # 정확 복원은 Decision 을 만들지 않는다 (이유는 이벤트에만)
             decision_id = self.graph.next_id("Decision")
         idmap = self.graph._apply(patch, decision_id)
         if decision_id:
