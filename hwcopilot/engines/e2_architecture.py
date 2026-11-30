@@ -57,6 +57,8 @@ def completeness(blocks: list[dict[str, Any]], pack_id: str | None) -> list[dict
         for rule in domain.completeness_rules(pack_id):
             if rule["require_role"] in roles:
                 continue
+            if roles & set(rule.get("unless_any_role", [])):
+                continue        # 예: USB 로 컴퓨터에 꽂아 쓰는 장치(마우스·키보드)는 배터리 규칙을 건너뛴다 (정확한 역할 이름만)
             if roles & set(rule["if_any_role"]):
                 b = dict(rule["block"])
                 missing.append({"rule": rule["id"], "block": b, "why": rule["why"]})
@@ -123,6 +125,8 @@ class ArchitectureEngine(Engine):
         for spec in domain.common().get("keyword_blocks", []):
             if spec["role"] in {x["role"] for x in planned}:
                 continue
+            if any(k.lower() in brief_text for k in spec.get("unless_keywords", [])):
+                continue        # 예: "블루투스 무선 마우스" 는 컴퓨터 전원이 아니라 배터리를 쓴다
             if any(k.lower() in brief_text for k in spec["when_keywords"]):
                 planned.append({"role": spec["role"], "name": spec["name"], "spec": dict(spec["spec"]),
                                 "satisfies": [], "origin": "keyword_pattern", "verified": "rule"})

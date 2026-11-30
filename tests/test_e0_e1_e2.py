@@ -152,3 +152,42 @@ def test_rerun_is_idempotent():
     o.run()
     assert design_nodes() == before
     assert g.rev == rev  # 바뀐 것이 없으면 새 버전도 없다
+
+
+def test_usb_tethered_device_gets_no_battery():
+    """USB 로 컴퓨터에 꽂아 쓰는 장치(마우스 등)는 배터리·강압·퓨즈를 붙이지 않는다. 모터가 있으면 붙인다."""
+    from hwcopilot.engines.e2_architecture import completeness
+    roles = lambda rs: {m["block"]["role"] for m in completeness([{"role": r} for r in rs], None)}
+    assert "power_source" not in roles(["controller", "motion_sensor", "button_input", "host_interface"])
+    assert "power_source" in roles(["controller", "sensor_env"])
+    assert "power_source" in roles(["controller", "drive_motor", "usb_interface"])
+    assert "power_source" in roles(["controller", "drive_motor", "host_interface"])  # 모터는 USB 전원으로 못 돌림
+
+
+def _missing_roles(rs):
+    return {m["block"]["role"] for m in completeness([{"role": r} for r in rs], None)}
+
+
+def test_wireless_hid_still_gets_battery():
+    """블루투스 무선 키보드는 역할 이름에 'hid' 가 있어도 배터리가 붙는다 (부분 문자열로 제외하지 않음)."""
+    assert "power_source" in _missing_roles(["controller", "ble_hid_keyboard"])
+
+
+def test_usb_charging_device_still_gets_battery():
+    """USB 로 충전하는 휴대 장치는 배터리가 붙는다."""
+    assert "power_source" in _missing_roles(["controller", "sensor_env", "usb_charging"])
+
+
+def test_usb_mouse_rule_mode_no_battery():
+    """AI 없이(규칙 모드) 'USB 마우스' 를 요청하면 컴퓨터 전원 블록이 붙고 배터리는 붙지 않는다."""
+    g, _ = run("USB 마우스 만들기")
+    r = roles(g)
+    assert "host_interface" in r
+    assert "power_source" not in r
+
+
+def test_wireless_mouse_rule_mode_gets_battery():
+    g, _ = run("블루투스 무선 마우스 만들기")
+    r = roles(g)
+    assert "host_interface" not in r
+    assert "power_source" in r
