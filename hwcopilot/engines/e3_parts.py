@@ -574,7 +574,7 @@ class PartsEngine(Engine):
         brief = next((x.get("text") for x in g.by_type("Brief")), "")
         ai = self.tool("llm.propose", self.llm.json, system=_PROPOSE_SYSTEM, schema=_PROPOSE_SCHEMA,
                        prompt=json.dumps({"project": brief, "blocks": list(ask.values())}, ensure_ascii=False),
-                       engine=self.code, log=g.ai_log)
+                       engine=self.code, log=g.ai_log, purpose="propose")
         for pr in (ai or {}).get("proposals", []):
             inst, reason = _proposal_inst(pr, ask, blocks)
             if inst is None:

@@ -138,7 +138,7 @@ class CadEngine(Engine):
                          for k, c in ctx["existing"].items() if c.get("template") in cad.templates()]
                 ai = self.tool("llm.cad_params", self.llm.json, system=_AI_SYSTEM,
                                prompt=f"요청: {cr['reason']}\n부품: {table}", schema=_AI_SCHEMA,
-                               engine=self.code, log=self.graph.ai_log)
+                               engine=self.code, log=self.graph.ai_log, purpose="cad_params")
                 for ch in (ai or {}).get("changes", []):
                     tpl = cad.templates().get(ctx["existing"].get(ch["key"], {}).get("template"))
                     if tpl and ch["param"] in tpl["defaults"]:
@@ -678,7 +678,7 @@ class CadEngine(Engine):
             rules = [{"key": d["key"], "purpose": d["purpose"], "bbox_mm": d["geom"]["bbox_mm"]} for d in rule_designs]
             prompt = cad_ai.design_prompt(" ".join(b["text"] for b in briefs), parts, rules, previous, feedback)
             got = self.tool("llm.cad_code", self.llm.json, system=cad_ai.SYSTEM, prompt=prompt,
-                            schema=cad_ai.schema(), engine=self.code, log=self.graph.ai_log, effort="high")
+                            schema=cad_ai.schema(), engine=self.code, log=self.graph.ai_log, purpose="cad_code")
             if got is not None:
                 specs, ai_used = got.get("parts", [])[:4], True
                 for extra in got.get("parts", [])[4:]:
@@ -703,7 +703,7 @@ class CadEngine(Engine):
                 record_discard(self.graph.ai_log, self.code, {"key": key, "code": spec.get("code", "")},
                                f"코드 검사·실행 실패 (다시 요청): {str(run['error'])[:150]}")
                 fix = self.llm.json(system=cad_ai.SYSTEM, prompt=cad_ai.fix_prompt(spec, run["error"]),
-                                    schema=cad_ai.FIX_SCHEMA, engine=self.code, log=self.graph.ai_log, effort="high")
+                                    schema=cad_ai.FIX_SCHEMA, engine=self.code, log=self.graph.ai_log, purpose="cad_fix")
                 if not fix:
                     break
                 ai_used = True

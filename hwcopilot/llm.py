@@ -346,7 +346,7 @@ def _main(argv: list[str]) -> int:
     out = llm.json(system="연결 확인용이다. 요청대로 짧게 답한다.", prompt='{"ok": true} 를 그대로 돌려줘.',
                    schema={"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"],
                            "additionalProperties": False},
-                   engine="ping", log=log, effort="low")
+                   engine="ping", log=log)
     e = log[-1] if log else {}
     if out and out.get("ok") is True:
         print(f"호출 성공: request_id={e.get('request_id')}" + (f", 응답 모델 {e['served_by']}" if e.get("served_by") else ""))

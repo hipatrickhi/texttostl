@@ -136,3 +136,25 @@ def test_run_tools_uses_settings(settings_file):
     out = llm.run_tools(system="s", prompt="p", tools=[], handlers={}, final_schema=SCHEMA, engine="E15")
     assert out == {"ok": True}
     assert {(c["output_config"]["effort"], c["max_tokens"], c["timeout"]) for c in msgs.calls} == {("low", 777, 40.0)}
+
+
+# ------------------------------------------------------------------ 3-C 호출부에 effort 문자열 없음
+def test_no_effort_literal_in_call_sites():
+    """effort 는 data/ai_settings.json 에서만 정한다. 호출부에 effort="..." 를 쓰면 설정을 바꿔도 안 바뀐다."""
+    import re
+    from pathlib import Path
+
+    root = Path(llm_mod.__file__).resolve().parent
+    pat = re.compile(r"""effort\s*=\s*["']""")
+    hits = [f"{p.relative_to(root)}:{i}" for p in root.rglob("*.py")
+            for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if pat.search(line)]
+    assert hits == []
+
+
+def test_call_sites_pick_their_purpose(settings_file):
+    """E6 의 세 호출이 각자 용도 설정을 쓰는지 (용도별 effort 를 다르게 두고 확인)."""
+    settings_file({"default": {"effort": "medium"},
+                   "engines": {"E6.cad_params": {"effort": "low"}, "E6.cad_code": {"effort": "high"}}})
+    assert llm_mod.settings_for("E6", "cad_params")["effort"] == "low"
+    assert llm_mod.settings_for("E6", "cad_code")["effort"] == "high"
+    assert llm_mod.settings_for("E6", "cad_fix")["effort"] == "medium"
