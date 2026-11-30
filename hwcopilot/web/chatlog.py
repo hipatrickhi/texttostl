@@ -74,12 +74,33 @@ def new_proposal_id() -> str:
 
 
 def save_proposal(pid: str, proposal: dict[str, Any]) -> str:
+    """제안 저장. 미리보기 산출물(_blobs: sha → 바이트, _index: 색인 키 → JSON 문자열)은 옆 폴더에 따로 둔다."""
     _check(pid)
     prop_id = proposal.get("id") or new_proposal_id()
     if not PROPOSAL_RE.match(prop_id):
         raise KeyError(prop_id)
-    _write(_dir("proposals", pid) / f"{prop_id}.json", {**proposal, "id": prop_id})
+    data = {k: v for k, v in proposal.items() if not k.startswith("_")}
+    blobs, index = proposal.get("_blobs") or {}, proposal.get("_index") or {}
+    if blobs or index:
+        d = _dir("proposals", pid, prop_id)
+        for sha, b in blobs.items():
+            if re.fullmatch(r"[0-9a-f]{64}", sha):
+                (d / sha).write_bytes(b)
+        _write(d / "index.json", index)
+    _write(_dir("proposals", pid) / f"{prop_id}.json", {**data, "id": prop_id})
     return prop_id
+
+
+def proposal_blobs(pid: str, prop_id: str) -> tuple[dict[str, bytes], dict[str, str]]:
+    """save_proposal 이 따로 둔 미리보기 산출물."""
+    _check(pid)
+    if not PROPOSAL_RE.match(prop_id or ""):
+        return {}, {}
+    d = store.data_dir() / "proposals" / pid / prop_id
+    if not d.is_dir():
+        return {}, {}
+    blobs = {p.name: p.read_bytes() for p in d.iterdir() if re.fullmatch(r"[0-9a-f]{64}", p.name)}
+    return blobs, _read(d / "index.json", {})
 
 
 def get_proposal(pid: str, prop_id: str) -> dict[str, Any] | None:

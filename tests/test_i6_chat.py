@@ -276,3 +276,84 @@ def test_preview_skips_firmware_compile(car, monkeypatch):
     with artifacts.scratch():
         run_ops(Orchestrator(s), r["ops"], "대조")
     assert calls
+
+
+# ---------------------------------------------------------------- 6-D 적용
+from hwcopilot.agent.apply import DIFFERS_NOTE, StaleProposal, apply_proposal, apply_to_graph  # noqa: E402
+
+
+def _prop(g, ops=None):
+    return preview(g, ops or _stronger_motor(g), "대화: 모터를 더 센 것으로 / swap_part")
+
+
+def test_apply_equals_preview_hash():
+    g, _ = _new("장애물을 피하는 로봇카")
+    prop = _prop(g)
+    rev, h = g.rev, g.state_hash()
+    new, info = apply_to_graph(g, prop, prop["_blobs"], prop["_index"])
+    assert info["mode"] == "replay" and not info["differs"] and info["note"] is None
+    assert new.state_hash() == prop["after_hash"] and new.rev == prop["after_rev"]
+    assert (g.rev, g.state_hash()) == (rev, h)                     # 원본은 호출한 쪽이 바꿔 끼울 때까지 그대로
+    first = next(e for e in new.events if e["rev"] == rev + 1)
+    assert first["patch"]["rationale"].startswith("대화: 모터를 더 센 것으로")
+
+
+def test_apply_keeps_unrelated_ids():
+    g, _ = _new("장애물을 피하는 로봇카")
+    prop = _prop(g)
+    new, _ = apply_to_graph(g, prop, prop["_blobs"], prop["_index"])
+    changed = {c["block"] for c in prop["parts_changed"]}
+    for p in g.by_type("PartInstance"):
+        if p["block"] not in changed:
+            assert new.nodes[p["id"]] == p                       # 관계없는 부품은 ID·내용 그대로
+    for b in g.by_type("FunctionBlock"):
+        assert new.nodes[b["id"]]["role"] == b["role"]
+    assert {n["id"] for n in g.by_type("PartInstance")} == {n["id"] for n in new.by_type("PartInstance")}
+
+
+def test_apply_stale_base_rejected():
+    g, o = _new("장애물을 피하는 로봇카")
+    prop = _prop(g)
+    o.change(next(r for r in g.by_type("Requirement") if r["metric"] == "speed")["id"], target=0.5)
+    with pytest.raises(StaleProposal):
+        apply_to_graph(g, prop)
+    with pytest.raises(StaleProposal):
+        apply_to_graph(g, {**_prop(g), "applied": True})
+
+
+def _stored(datadir):
+    from hwcopilot.web import chatlog, store
+    g, _ = _new("장애물을 피하는 로봇카")
+    pid = store.new_id()
+    store.save(pid, g, [])
+    return pid, g, chatlog, store
+
+
+def test_apply_fallback_marks_difference(datadir):
+    pid, g, chatlog, store = _stored(datadir)
+    prop = _prop(g)
+    prop["patches"][0]["ops"].append({"op": "update_fields", "id": "PRT-999", "fields": {"x": 1}})   # 재생이 깨지게
+    prop_id = chatlog.save_proposal(pid, prop)
+    new, info = apply_proposal(pid, prop_id)
+    assert info["mode"] == "rerun" and info["note"] == DIFFERS_NOTE
+    assert _inst(new, "drive_motor")["catalog_id"] == STRONG
+    log = chatlog.history(pid)[-1]
+    assert log["kind"] == "applied" and log["note"] == DIFFERS_NOTE and log["mode"] == "rerun"
+    assert store.load(pid)[0].state_hash() == new.state_hash()
+    assert chatlog.get_snapshot(pid, g.rev)["hash"] == g.state_hash()     # 적용 전 상태가 복원 기준으로 남음
+    with pytest.raises(StaleProposal):
+        apply_proposal(pid, prop_id)                                       # 두 번 적용하지 않는다
+
+
+def test_apply_updates_design_json(datadir):
+    from hwcopilot.site import server
+    pid, g, chatlog, store = _stored(datadir)
+    server._save_design(pid, server.to_design(g, pid, "장애물을 피하는 로봇카"), "장애물을 피하는 로봇카", "owner1",
+                        "2026-11-30T00:00:00+00:00")
+    prop = _prop(g)
+    new, info = apply_proposal(pid, chatlog.save_proposal(pid, prop))
+    assert info["mode"] == "replay"
+    server.refresh_design(pid, new)
+    rec = json.loads((datadir / "formlab" / "designs" / f"{pid}.json").read_text(encoding="utf-8"))
+    assert rec["owner"] == "owner1" and rec["created_at"] == "2026-11-30T00:00:00+00:00"
+    assert any("JGA25" in (p.get("name") or "") for p in rec["design"]["parts"])

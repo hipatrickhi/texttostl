@@ -120,20 +120,47 @@ def _brief(prompt: str, budget: str) -> str:
     return prompt
 
 
+def _save_design(pid: str, design: dict[str, Any], prompt: str, owner: str, created: str) -> dict[str, Any]:
+    """화면용 설계 JSON 저장 (designs/<ID>.json). 소유자는 파일에만 두고 돌려주는 값에는 싣지 않는다."""
+    project = {"id": pid, "prompt": prompt, "design": design, "created_at": created}
+    _write_json(_dir("designs") / f"{pid}.json", {**project, "owner": owner})
+    return project
+
+
 def _build(prompt: str, budget: str, owner: str) -> dict[str, Any]:
     res = service.create(_brief(prompt, budget), DEFAULT_ANSWERS)
     pid = res["id"]
     graph, _ = store.load(pid)
     design = to_design(graph, pid, prompt, ai=True)    # AI 가 켜져 있을 때만 Claude 가 3D 개념 모델을 그린다
     created = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    project = {"id": pid, "prompt": prompt, "design": design, "created_at": created}
-    _write_json(_dir("designs") / f"{pid}.json", {**project, "owner": owner})
+    project = _save_design(pid, design, prompt, owner, created)
     with _index_lock:
         path = _dir("owners") / f"{owner}.json"
         rows = _read_json(path, [])
         rows.insert(0, {"id": pid, "title": design["title"], "created_at": created})
         _write_json(path, rows[:200])
     return project
+
+
+SCENE_NOTE = "3D 개념 모델은 바꾸기 전 부품 기준이에요 (Claude 가 그린 장면을 유지했어요)."
+
+
+def refresh_design(pid: str, graph: Any) -> dict[str, Any] | None:
+    """그래프가 바뀐 뒤(대화 적용·복원) 화면 JSON 을 다시 만든다. 소유자·요청 문장·만든 시각은 그대로.
+    AI 는 부르지 않는다. 처음에 Claude 가 3D 장면을 그렸으면 그 장면을 유지하고 '이전 부품 기준' 이라고 적는다."""
+    path = _dir("designs") / f"{pid}.json"
+    rec = _read_json(path, None)
+    if not rec:
+        return None
+    design = to_design(graph, pid, rec.get("prompt", ""), ai=False)
+    old = rec.get("design") or {}
+    if any(e.get("engine") == "SITE-3D" and not e.get("error") and not e.get("kind")
+           and e.get("stop_reason") != "refusal" for e in graph.ai_log)             and old.get("primitives"):
+        design["primitives"] = old["primitives"]
+        if old.get("dimensions"):
+            design["dimensions"] = old["dimensions"]
+        design["scene_note"] = SCENE_NOTE
+    return _save_design(pid, design, rec.get("prompt", ""), rec["owner"], rec.get("created_at", ""))
 
 
 # ---------------------------------------------------------------- formlab API

@@ -5,6 +5,7 @@
 - 산출물(STL·SVG·코드)은 artifacts.scratch() 덧층에만 쓴다 — 미리보기가 디스크에 파일을 남기지 않는다.
 - runtime.previewing(): 펌웨어 컴파일을 건너뛴다 (환경변수가 아니라 문맥 변수라 다른 요청에 영향 없음).
 - 결과의 patches 는 사본에 반영된 이벤트 패치 전부 (적용할 때 같은 순서로 관문에 다시 낸다).
+  _blobs/_index 는 그 패치가 가리키는 새 산출물 (JSON 이 아님 — chatlog.save_proposal 이 따로 저장).
 """
 from __future__ import annotations
 
@@ -74,7 +75,7 @@ def preview(g: ProjectGraph, ops: list[dict[str, Any]], rationale: str = "대화
     o = Orchestrator(s, LLM(enabled=False))
     out: dict[str, Any] = {"base_rev": base_rev, "base_hash": base_hash, "ops": ops,
                            "ops_text": [describe(op) for op in ops], "rationale": rationale}
-    with artifacts.scratch(), previewing():
+    with artifacts.scratch() as overlay, previewing():
         bom_before = o.bom()
         n_rej = len(s.rejections)
         try:
@@ -90,5 +91,7 @@ def preview(g: ProjectGraph, ops: list[dict[str, Any]], rationale: str = "대화
         "engines": [{"engine": r.engine, "status": r.status} for r in results],
         "patches": [e["patch"] for e in s.events if e["rev"] > base_rev],
         "profile_after": s.profile,
+        # 미리보기가 새로 만든 산출물 (메모리). 제안을 저장할 때 따로 파일로 두고, 적용할 때 진짜 저장소에 넣는다.
+        "_blobs": dict(overlay._mem), "_index": dict(overlay._meta),
     })
     return out
