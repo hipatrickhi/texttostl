@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..graph.store import ProjectGraph
 from ..services import wiring
 
@@ -249,7 +250,8 @@ def _scene(g: ProjectGraph, prompt: str, parts: list[dict[str, Any]], colors: di
     if ai:
         try:
             got = ai_scene(prompt, parts, envs, log=g.ai_log)
-        except Exception:
+        except Exception as e:   # 3D 장면은 없어도 되므로 규칙 장면으로 계속하되, 이유는 남긴다
+            record_discard(g.ai_log, "SITE-3D", prompt, f"AI 3D 장면 오류: {e!r}")
             got = None
         if got:
             prims, extra = got, []

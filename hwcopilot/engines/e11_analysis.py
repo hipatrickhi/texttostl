@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import uncertainty
 from .base import Engine, RunResult, Task
 
@@ -130,7 +131,13 @@ class AnalysisEngine(Engine):
                                          "comparisons")} for b in budgets]
         ai = self.tool("llm.explain", self.llm.json, system=_AI_SYSTEM, prompt=json.dumps(brief, ensure_ascii=False),
                        schema=schema, engine=self.code, log=self.graph.ai_log)
-        return {e["key"]: e["text"] for e in (ai or {}).get("explanations", []) if e.get("key") in keys}
+        out = {}
+        for e in (ai or {}).get("explanations", []):
+            if e.get("key") in keys:
+                out[e["key"]] = e["text"]
+            else:
+                record_discard(self.graph.ai_log, self.code, e, "없는 예산 key 의 설명")
+        return out
 
 
 ENGINE = AnalysisEngine

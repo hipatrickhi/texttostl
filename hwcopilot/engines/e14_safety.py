@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import safety
 from .base import Engine, RunResult, Task
 
@@ -165,6 +166,8 @@ class SafetyEngine(Engine):
                 out.append({"hazard": hid, "level": lv, "severity": "confirm", "title": tab["hazards"][hid]["title"],
                             "targets": [], "why": [f"AI 제안: {x.get('reason', '')}"], "confirm": True,
                             "origin": "ai_suggested"})
+            else:   # 후보 밖(차단 등급·이미 찾은 위험·없는 이름)이나 중복: 그대로 버리고 기록만 한다
+                record_discard(g.ai_log, self.code, x, "후보 밖 위험" if hid not in choices else "중복 위험")
         return out
 
 

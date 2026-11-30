@@ -32,6 +32,7 @@ import json
 import re
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import artifacts, domain, steps
 from .base import Engine, RunResult, Task
 
@@ -431,6 +432,9 @@ class AssemblyEngine(Engine):
             if s and _nums(it["action"]) == _nums(s["action"]):
                 s["action_rule"], s["action"], s["ai_text"] = s["action"], it["action"], True
                 used = True
+            else:
+                record_discard(self.graph.ai_log, self.code, it,
+                               "숫자가 원래 문장과 다름" if s else "없는 단계 key")
         return used
 
     # ================================================================ 반영

@@ -13,6 +13,7 @@ import os
 import re
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..llm import LLM
 
 PI2 = round(math.pi / 2, 4)
@@ -265,19 +266,29 @@ SCHEMA = {
 }
 
 
-def _valid(raw: Any, ids: set[str]) -> list[dict[str, Any]] | None:
+def _valid(raw: Any, ids: set[str], log: list | None = None) -> list[dict[str, Any]] | None:
+    """AI 도형 검사. 버린 도형과 그 이유는 log(ai_log) 에 남긴다."""
     out = []
-    for p in (raw or {}).get("primitives", [])[:60]:
+    prims = (raw or {}).get("primitives", [])
+    for p in prims[60:]:
+        record_discard(log, "SITE-3D", p, "도형은 60개까지만 씀")
+    for p in prims[:60]:
         try:
             if p["partId"] not in ids or p["shape"] not in SHAPES:
+                record_discard(log, "SITE-3D", p, "없는 부품 id 또는 모르는 모양")
                 continue
             size, pos, rot = [list(map(float, p[k])) for k in ("size", "position", "rotation")]
             if len(size) != 3 or len(pos) != 3 or len(rot) != 3 or min(size) <= 0 or max(map(abs, size + pos)) > 5000:
+                record_discard(log, "SITE-3D", p, "크기·위치·회전 값이 범위 밖")
                 continue
             color = p["color"] if re.fullmatch(r"#[0-9a-fA-F]{6}", str(p["color"])) else "#aebdcc"
             out.append(_p(p["partId"], p["shape"], size, pos, color, rot if any(rot) else None))
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError) as e:
+            record_discard(log, "SITE-3D", p, f"도형 형식 오류: {e!r}")
             continue
+    if raw is not None and len(out) < 6:
+        record_discard(log, "SITE-3D", {"valid": len(out), "total": len(prims)},
+                       "쓸 수 있는 도형이 6개 미만이라 AI 장면 전체를 쓰지 않음")
     return out if len(out) >= 6 else None
 
 
@@ -291,4 +302,4 @@ def ai_scene(prompt: str, parts: list[dict[str, Any]], envs: dict[str, Any], llm
              + (f", envelope mm {envs[p['id']]}" if envs.get(p["id"]) else "") for p in parts]
     raw = llm.json(system=SYSTEM, prompt=f"요청: {prompt}\n부품:\n" + "\n".join(lines), schema=SCHEMA,
                    engine="SITE-3D", log=log, effort="low")
-    return _valid(raw, {p["id"] for p in parts})
+    return _valid(raw, {p["id"] for p in parts}, log)

@@ -19,6 +19,7 @@ import itertools
 import math
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import catalog, compat, sizing
 from .base import Engine, RunResult, Task
 
@@ -285,7 +286,11 @@ class PartsEngine(Engine):
                        for b in fblocks if b["role"] in cands}
             ai = self.tool("llm.explain", self.llm.json, system=_AI_SYSTEM, prompt=str(summary), schema=_AI_SCHEMA,
                            engine=self.code, log=g.ai_log)
-            explain = {e["block"]: e["text"] for e in (ai or {}).get("explanations", []) if e["block"] in summary}
+            for e in (ai or {}).get("explanations", []):
+                if e["block"] in summary:
+                    explain[e["block"]] = e["text"]
+                else:
+                    record_discard(g.ai_log, self.code, e, "추천 결과에 없는 블록의 설명")
 
         p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사", ai=bool(explain))
         p.calcs.extend(self._ctx["calcs"])

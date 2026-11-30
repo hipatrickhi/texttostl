@@ -30,6 +30,7 @@ import copy
 import math
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import cad, cad_ai, layout, mfg
 from ..services import frames as fr
 from .base import MAX_RETRIES, Engine, RunResult, Task
@@ -143,6 +144,8 @@ class CadEngine(Engine):
                     if tpl and ch["param"] in tpl["defaults"]:
                         ctx["adjust"].setdefault(ch["key"], {})[ch["param"]] = ch["value"]
                         ai_used = True
+                    else:
+                        record_discard(self.graph.ai_log, self.code, ch, "없는 부품 key 또는 템플릿 매개변수")
             ctx.setdefault("cr_done", []).append(cr["id"])
         return ai_used
 
@@ -676,6 +679,9 @@ class CadEngine(Engine):
                             schema=cad_ai.schema(), engine=self.code, log=self.graph.ai_log, effort="high")
             if got is not None:
                 specs, ai_used = got.get("parts", [])[:4], True
+                for extra in got.get("parts", [])[4:]:
+                    record_discard(self.graph.ai_log, self.code, {k: extra.get(k) for k in ("key", "purpose")},
+                                   "AI CAD 부품은 4개까지만 씀")
             else:
                 notes.append("AI CAD 설계 요청이 실패해 이전 AI 부품을 그대로 씁니다" if previous else
                              "AI CAD 설계 요청이 실패했습니다")
@@ -692,6 +698,8 @@ class CadEngine(Engine):
             for _ in range(2):  # 실패하면 오류를 되먹여 고친다
                 if run["ok"] or not self.llm.available():
                     break
+                record_discard(self.graph.ai_log, self.code, {"key": key, "code": spec.get("code", "")},
+                               f"코드 검사·실행 실패 (다시 요청): {str(run['error'])[:150]}")
                 fix = self.llm.json(system=cad_ai.SYSTEM, prompt=cad_ai.fix_prompt(spec, run["error"]),
                                     schema=cad_ai.FIX_SCHEMA, engine=self.code, log=self.graph.ai_log, effort="high")
                 if not fix:
@@ -701,6 +709,8 @@ class CadEngine(Engine):
                 run = cad_ai.run_code(spec["code"], key)
             if not run["ok"]:
                 notes.append(f"{key}: AI CAD 코드를 만들지 못함 — {str(run['error'])[:200]}")
+                record_discard(self.graph.ai_log, self.code, {"key": key, "code": spec.get("code", "")},
+                               f"코드 검사·실행 실패: {str(run['error'])[:150]}")
                 continue
             wall = float(spec.get("min_wall_mm") or 1.6)
             material = spec.get("material") if spec.get("material") in cad.library()["materials"] else "pla"

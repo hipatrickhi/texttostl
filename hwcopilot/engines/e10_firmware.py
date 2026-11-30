@@ -38,6 +38,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import artifacts
 from ..services import firmware as fw
 from .base import Engine, RunResult, Task
@@ -163,7 +164,12 @@ class FirmwareEngine(Engine):
                 "model": entry.get("served_by") or entry.get("model", "?"), "date": (entry.get("time") or "")[:10],
                 "log_index": len(g.ai_log) - 1}
         trial = fw.render_app(g, bp, board_name, libs, ai=meta)
-        if not trial["lint"]["ok"] or re.search(r"#define\s+\w+\s+\d+", meta["helpers"] + meta["loop"]):
+        numeric_pin = re.search(r"#define\s+\w+\s+\d+", meta["helpers"] + meta["loop"])
+        if not trial["lint"]["ok"] or numeric_pin:
+            # 호출 기록(log_index) 뒤에 남기므로 log_index 는 그대로 호출 항목을 가리킨다
+            record_discard(g.ai_log, self.code, {"helpers": meta["helpers"][:80], "loop": meta["loop"][:80]},
+                           "핀 번호를 숫자로 #define 함" if numeric_pin
+                           else f"lint 실패: {'; '.join(trial['lint'].get('problems', []))[:150]}")
             return None                           # 관문 전에 버린다: 괄호가 깨졌거나 핀 번호를 숫자로 썼다
         return meta
 

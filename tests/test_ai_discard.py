@@ -132,3 +132,57 @@ def test_ai_role_normalized_in_engine():
     assert roles.count("light_sensor") == 1
     kinds = sorted(e["kind"] for e in g.ai_log if e.get("engine") == "E2" and "kind" in e)
     assert kinds == ["discarded", "overridden"]
+
+
+# ======================================================== 4-D: 버림 지점마다 기록 (검사는 그대로)
+from hwcopilot.engines.base import Task  # noqa: E402
+from hwcopilot.engines.e9_assembly import AssemblyEngine  # noqa: E402
+from hwcopilot.engines.e10_firmware import FirmwareEngine  # noqa: E402
+from hwcopilot.services import firmware as fw  # noqa: E402
+from hwcopilot.site.concept import _valid  # noqa: E402
+
+
+class AnyLLM:
+    def __init__(self, out):
+        self.out = out
+
+    def available(self):
+        return True
+
+    def json(self, *, log=None, **kw):
+        if log is not None:
+            log.append({"engine": kw.get("engine"), "model": "m", "time": "2026-11-30T00:00:00"})
+        return self.out
+
+
+def test_polish_mismatch_logged():
+    g = ProjectGraph("t")
+    S = {"a": {"action": "M3 나사 4개를 조입니다"}, "b": {"action": "보드를 놓습니다"}}
+    llm = AnyLLM({"steps": [{"key": "a", "action": "나사 2개를 조입니다"},      # 숫자 다름 -> 버림
+                            {"key": "b", "action": "보드를 가운데에 놓습니다"},  # 숫자 같음 -> 씀
+                            {"key": "zz", "action": "없는 단계"}]})
+    assert AssemblyEngine(g, llm)._polish(S) is True
+    assert S["a"]["action"] == "M3 나사 4개를 조입니다" and S["b"].get("ai_text")
+    reasons = [e["reason"] for e in g.ai_log if e.get("kind") == "discarded"]
+    assert reasons == ["숫자가 원래 문장과 다름", "없는 단계 key"]
+
+
+def test_fw_numeric_pin_rejected_logged(monkeypatch):
+    monkeypatch.setenv("HWCOPILOT_FW_COMPILE", "0")
+    fw._COMPILE_CACHE.clear()
+    g = ProjectGraph()
+    Orchestrator(g).start("장애물을 피하는 로봇카", {"today": "2026-11-29"})
+    n = len(g.ai_log)
+    llm = AnyLLM({"helpers": "#define LED 13\n", "loop": "digitalWrite(LED, HIGH);", "notes": ""})
+    FirmwareEngine(g, llm).run(Task("recheck"))
+    app = next(c for c in g.by_type("CodeArtifact") if c["key"] == "app")
+    assert app["ai"] is False                       # 막음은 그대로
+    new = g.ai_log[n:]
+    assert is_call(new[0]) and new[1]["kind"] == "discarded" and "핀" in new[1]["reason"]   # 호출 다음에 기록
+
+
+def test_concept_valid_logs_reason():
+    log: list = []
+    assert _valid({"primitives": [{"partId": "nope", "shape": "box"}]}, {"P1"}, log) is None
+    assert [e["reason"] for e in log][-1].startswith("쓸 수 있는 도형이 6개 미만")
+    assert _valid({"primitives": []}, set()) is None   # 기존 호출 형식(log 없음)도 그대로
