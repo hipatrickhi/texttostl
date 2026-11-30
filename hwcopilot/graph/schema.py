@@ -33,6 +33,7 @@ NODE_TYPES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "Requirement": ("REQ", ("E1",), ("text", "metric", "target", "unit", "priority")),
     "Assumption": ("ASM", ("E1",), ("text",)),
     "OpenQuestion": ("OQ", ("E1", "E0"), ("text",)),
+    "DesignDraft": ("DRF", ("E15",), ("blocks",)),
     "FunctionBlock": ("BLK", ("E2",), ("role", "spec")),
     "BlockLink": ("BLL", ("E2",), ("src", "dst", "kind")),
     "PartSpec": ("SPC", ("E3",), ("block", "options")),

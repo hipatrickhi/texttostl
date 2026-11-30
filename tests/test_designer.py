@@ -86,3 +86,34 @@ def test_unknown_part_error():
     assert "error" in dt.size({"name": "drive_requirements", "inputs": {"bogus": 1}})
     assert "error" in dt.catalog_search({})
     assert "error" in dt.compute_tier({"fps": 0})
+
+
+def test_handlers_never_raise_on_bad_types():
+    bad_inputs = [{}, {"role": 3}, {"id": None}, {"name": 5, "inputs": "x"}, {"parts": "abc"},
+                  {"parts": [{"role": "controller", "catalog_id": "cat:mcu/arduino_uno_r3", "qty": "many"}]},
+                  {"parts": {"a": 1}, "requirements": [1, 2]}, {"parts": [5, "x"]}, {"roles": "controller"},
+                  {"roles": {"a": 1}, "pack_id": 7}, {"fps": "fast"}, {"fps": [1]}, {"tags": "x", "role": "servo"}]
+    for name, fn in dt.HANDLERS.items():
+        for args in bad_inputs + ["not a dict", None]:
+            out = fn(args)
+            assert isinstance(out, dict), (name, args)
+            json.dumps(out, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------- 2-D DesignDraft 노드
+from hwcopilot.engines.e13_verify import Gate  # noqa: E402
+from hwcopilot.graph import Patch, build_view  # noqa: E402
+
+DRAFT = {"type": "DesignDraft", "functions": [], "parts": [], "key_connections": [], "open_risks": [],
+         "blocks": [{"role": "drive_motor", "name": "구동 모터", "why": "바퀴 구동"}], "input_hash": "x"}
+
+
+def test_gate_accepts_draft_from_e15_rejects_e2():
+    g = ProjectGraph()
+    ok = Gate(g).submit(Patch("E15", g.rev).add_node(dict(DRAFT)))
+    assert ok.ok, ok.errors_text()
+    assert g.by_type("DesignDraft")[0]["id"] == "DRF-001"
+    bad = Gate(g).submit(Patch("E2", g.rev).add_node(dict(DRAFT)))
+    assert not bad.ok and any(i["rule_id"] == "G-003" for i in bad.issues)
+    nodes = build_view(g, "design")["nodes"]
+    assert any(n["type"] == "DesignDraft" for n in (nodes.values() if isinstance(nodes, dict) else nodes))

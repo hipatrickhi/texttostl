@@ -123,11 +123,21 @@ def compute_tier(args: dict[str, Any]) -> dict[str, Any]:
         return {"error": str(e)}
 
 
-HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
-    "catalog_search": catalog_search, "catalog_get": catalog_get, "size": size,
-    "check_power": check_power, "check_compat": check_compat, "completeness": completeness,
-    "compute_tier": compute_tier,
-}
+def _safe(fn: Callable[[dict[str, Any]], dict[str, Any]]) -> Callable[[Any], dict[str, Any]]:
+    """Claude 가 엉뚱한 타입을 넣어도 예외 대신 {"error"} 를 돌려준다 (도구 반복이 끊기지 않게)."""
+    def run(args: Any) -> dict[str, Any]:
+        if not isinstance(args, dict):
+            return {"error": "입력은 JSON 객체여야 합니다"}
+        try:
+            return fn(args)
+        except Exception as e:  # noqa: BLE001 - 도구 오류는 Claude 에게 돌려줄 결과다
+            return {"error": f"{fn.__name__} 입력을 처리하지 못함: {type(e).__name__}"}
+    run.__name__ = fn.__name__
+    return run
+
+
+HANDLERS: dict[str, Callable[[Any], dict[str, Any]]] = {f.__name__: _safe(f) for f in (
+    catalog_search, catalog_get, size, check_power, check_compat, completeness, compute_tier)}
 
 TOOLS: list[dict[str, Any]] = [
     {"name": "catalog_search", "description": "역할(role)에 맞고 살 수 있는 카탈로그 부품 목록 (최대 12개, 축약). "

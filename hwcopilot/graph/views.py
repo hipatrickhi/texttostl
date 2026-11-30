@@ -15,6 +15,7 @@ from .store import ProjectGraph
 VIEW_TYPES: dict[str, set[str]] = {
     "brief": {"Brief", "OpenQuestion", "Assumption"},
     "requirements": {"Brief", "Requirement", "Assumption", "OpenQuestion"},
+    "design": {"Brief", "Requirement", "Assumption", "DesignDraft"},
     "architecture": {"Requirement", "FunctionBlock", "BlockLink"},
     "electrical": {"FunctionBlock", "PartInstance", "Binding", "Rail", "Net"},
     "mechanical": {"PartInstance", "CustomPart", "CadSource", "Placement", "Mate"},
