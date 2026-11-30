@@ -6,6 +6,7 @@
 
 ai_log 약속 (다른 엔진·문서와 함께 씀):
   - 모델 요청 1회 = kind 없는 일반 항목 {engine, model, turn, effort, request_id, stop_reason, tokens, duration_ms,
+    input_tokens, output_tokens, cache_read_input_tokens (llm.usage_fields — json()·cite() 와 같은 칸),
     response?(마지막 턴), error?}. system·prompt 전문은 turn 0 에만. → "AI 호출 수" 로 센다.
   - 도구 실행 1회 = {engine, kind:"tool_turn", turn, tool, ok, duration_ms} → 세지 않는다.
   - 시간 상한으로 요청을 보내지 않았으면 {engine, kind:"skipped", turn, reason} → 세지 않는다.
@@ -97,8 +98,9 @@ def run_tools(llm: Any, *, system: str, prompt: str, tools: list[dict[str, Any]]
             entry["error"] = f"client: {e}"[:300]
         entry["duration_ms"] = int((time.monotonic() - t0) * 1000)
         if resp is not None:
+            from .llm import usage_fields
             entry.update(request_id=getattr(resp, "_request_id", None), stop_reason=resp.stop_reason,
-                         tokens=_usage(resp))
+                         tokens=_usage(resp), **usage_fields(resp))   # tokens 는 예전 칸 (호환), 나머지는 공통 칸
             if resp.stop_reason == "refusal":
                 entry["error"] = ERR_REFUSAL
             elif resp.stop_reason == "max_tokens":

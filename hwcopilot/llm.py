@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .llm_tools import ERR_TRUNCATED
+
 DEFAULT_MODEL = "claude-opus-5-5"
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 _ENV_PREFIXES = ("ANTHROPIC_", "HWCOPILOT_")
@@ -116,7 +118,8 @@ class LLM:
         import anthropic
 
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                 "system": system, "prompt": prompt}
+                                 "effort": effort, "system": system, "prompt": prompt}
+        t0 = time.monotonic()
         try:
             resp = self._create(
                 model=MODEL,
@@ -127,25 +130,31 @@ class LLM:
             )
         except anthropic.APIStatusError as e:
             entry["error"] = f"{e.status_code}: {e.message}"
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
         except anthropic.APIConnectionError as e:
             entry["error"] = f"connection: {e}"
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
         except anthropic.AnthropicError as e:  # 인증 정보를 못 찾음 등 — 엔진은 규칙 기반으로 계속
             entry["error"] = f"client: {e}"
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
 
+        _timed(entry, t0)
         entry["request_id"] = getattr(resp, "_request_id", None)
         entry["stop_reason"] = resp.stop_reason
+        entry.update(usage_fields(resp))
         _served_by(entry, resp)
         if resp.stop_reason == "refusal":
             _append(log, entry)
             return None
         text = "".join(b.text for b in resp.content if b.type == "text")
         entry["response"] = text
+        if resp.stop_reason == "max_tokens":   # 출력 상한에서 잘린 JSON — 조용히 버리지 않고 기록
+            entry["error"] = ERR_TRUNCATED
+            _append(log, entry)
+            return None
         _append(log, entry)
         try:
             return json.loads(text)
@@ -168,7 +177,9 @@ class LLM:
         import anthropic
 
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                 "prompt": prompt, "document": f"PDF {len(pdf_bytes)} bytes", "citations": True}
+                                 "effort": effort, "prompt": prompt, "document": f"PDF {len(pdf_bytes)} bytes",
+                                 "citations": True}
+        t0 = time.monotonic()
         try:
             resp = self._create(
                 model=MODEL,
@@ -183,12 +194,19 @@ class LLM:
             )
         except anthropic.AnthropicError as e:   # API 오류·연결 오류·인증 정보 없음
             entry["error"] = str(e)
-            _append(log, entry)
+            _append(log, _timed(entry, t0))
             return None
+        _timed(entry, t0)
         entry["request_id"] = getattr(resp, "_request_id", None)
         entry["stop_reason"] = resp.stop_reason
+        entry.update(usage_fields(resp))
         _served_by(entry, resp)
         if resp.stop_reason == "refusal":
+            _append(log, entry)
+            return None
+        if resp.stop_reason == "max_tokens":   # 잘린 인용 답 — 일부만 읽힌 표를 쓰지 않는다
+            entry["error"] = ERR_TRUNCATED
+            entry["response"] = "".join(b.text for b in resp.content if b.type == "text")
             _append(log, entry)
             return None
         text_parts, cites = [], []
@@ -208,6 +226,19 @@ class LLM:
 def _append(log: list[dict[str, Any]] | None, entry: dict[str, Any]) -> None:
     if log is not None:
         log.append(entry)
+
+
+def _timed(entry: dict[str, Any], t0: float) -> dict[str, Any]:
+    """요청에 걸린 시간 (오류여도 남긴다)."""
+    entry["duration_ms"] = int((time.monotonic() - t0) * 1000)
+    return entry
+
+
+def usage_fields(resp: Any) -> dict[str, Any]:
+    """응답 usage 의 토큰 수 (없으면 None). ai_log 의 공통 칸 — json()·cite()·run_tools 가 같이 쓴다."""
+    u = getattr(resp, "usage", None)
+    return {k: getattr(u, k, None) if u is not None else None
+            for k in ("input_tokens", "output_tokens", "cache_read_input_tokens")}
 
 
 def _served_by(entry: dict[str, Any], resp: Any) -> None:
