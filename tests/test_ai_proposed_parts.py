@@ -4,6 +4,7 @@ AI 부품 모양: PartInstance{catalog_id: None, origin: "ai_proposed", verified
 search_query, offer: None, mech: {}}. 수치는 key_specs 에만 둔다 (specs 에 두면 안전 판정이 조용히 쓴다).
 실제 API 는 부르지 않는다 (HWCOPILOT_USE_AI=0 으로 돌리고, AI 경로는 가짜 모델).
 """
+import json
 from typing import Any
 
 from hwcopilot.engines.base import Task
@@ -141,3 +142,53 @@ def test_adapter_unlisted_block_when_no_ai_part():
     d = to_design(g, "PID1", "로봇카")
     p = next(x for x in d["parts"] if x["id"] == inst["block"])
     assert p["unlisted"] is True and "직접 골라 주세요" in p["spec"]
+
+
+# ── 1-F 공백 대기열 ──────────────────────────────────────────────────────
+
+def test_knowledge_gap_counted_once_per_project(tmp_path):
+    from hwcopilot.services import gaps
+    path = tmp_path / "knowledge_gaps.json"
+    g, _ = build()
+    add_ai_part(g)
+    assert gaps.record(g, "PID-A", path) == 1
+    assert gaps.record(g, "PID-A", path) == 0          # 같은 프로젝트 재실행 → 늘지 않음
+    gaps.record(g, "PID-B", path)
+    items = list(gaps.load(path)["items"].values())
+    assert len(items) == 1
+    it = items[0]
+    assert it["count"] == 2 and it["role"] == "motion_sensor" and it["text"] == "PAW3395 광센서 모듈"
+    assert it["project_type"] and "PID-A" not in json_text(path)  # 프로젝트 ID 는 해시로만
+
+
+def json_text(path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def test_knowledge_gap_recorded_only_after_successful_save(tmp_path, monkeypatch):
+    import pytest
+
+    from hwcopilot.web import service, store
+    monkeypatch.setenv("HWCOPILOT_DATA_DIR", str(tmp_path / "webdata"))
+    monkeypatch.setenv("HWCOPILOT_USE_AI", "0")
+    pid = service.create("로봇카")["id"]
+    gap_file = store.data_dir() / "knowledge_gaps.json"
+    with pytest.raises(RuntimeError):
+        with service.Session(pid) as s:
+            add_ai_part(s.g)
+            raise RuntimeError("중간 실패")
+    assert not gap_file.exists()                        # 예외로 빠져나가면 기록하지 않음
+    with service.Session(pid) as s:
+        add_ai_part(s.g)
+    with service.Session(pid):                          # 같은 프로젝트를 다시 열고 저장
+        pass
+    items = list(json.loads(gap_file.read_text(encoding="utf-8"))["items"].values())
+    assert [i["count"] for i in items] == [1]
+
+
+def test_knowledge_gap_failure_does_not_raise(tmp_path, monkeypatch):
+    from hwcopilot.services import gaps
+    g, _ = build()
+    add_ai_part(g)
+    monkeypatch.setattr(gaps, "load", lambda *a, **k: (_ for _ in ()).throw(OSError("디스크 오류")))
+    assert gaps.record(g, "PID-A", tmp_path / "x.json") == 0

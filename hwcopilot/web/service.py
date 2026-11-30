@@ -21,7 +21,7 @@ from ..engines.e0_orchestrator import Job, Orchestrator
 from ..engines.e13_verify import Gate
 from ..graph.store import ProjectGraph, RevertConflict, revert_patch
 from ..llm import LLM
-from ..services import artifacts, docs, safety, wiring
+from ..services import artifacts, docs, gaps, safety, wiring
 from . import store
 
 DOC_FILES = ("research_log.md", "ai_usage.md", "report_skeleton.md", "ai_usage.json",
@@ -73,6 +73,7 @@ class Session:
         try:
             if exc_type is None:
                 store.save(self.pid, self.g, _results(self.o.log))
+                gaps.record(self.g, self.pid)     # 저장이 성공했을 때만. 실패해도 예외를 내지 않는다
         finally:
             self._cm.__exit__(exc_type, exc, tb)
 
