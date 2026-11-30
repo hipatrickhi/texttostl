@@ -340,3 +340,38 @@ def test_e3_locked_ai_part_kept():
     drv["locked_fields"] = ["catalog_id"]
     _run_e3(g, FakeLLM(on=False))
     assert g.nodes[drv["id"]]["origin"] == "ai_proposed" and g.nodes[drv["id"]]["catalog_id"] is None
+
+
+# ── 1-B2 AI 핀으로 배선 ──────────────────────────────────────────────────
+
+def test_ai_pins_mapped_with_print_check_note():
+    from hwcopilot.engines.e5_wiring import WiringEngine
+    from hwcopilot.services import wiring
+    g, _ = build()
+    pins = MOUSE_PINS + [{"name": "MOSI", "function": "other"}, {"name": "LED", "function": "other"}]
+    inst = add_ai_part(g, pins=pins)
+    pp = wiring.pins_for(inst)
+    assert {"pin": "VCC", "rail": "logic"} in pp["power"] and {"pin": "GND", "rail": "gnd"} in pp["power"]
+    assert pp["signals"] == [{"pin": "MOT", "need": "int"}] and pp["bus"]["i2c"] == ["SDA", "SCL"]
+    res = WiringEngine(g).run(Task("recheck"))
+    assert res.status == "ok", res.message
+    nets = [n for n in g.by_type("Net") if any(wiring.base_id(m) == inst["id"] for m in n["members"])]
+    names = {n["name"] for n in nets}
+    assert {"GND", "I2C0_SDA", "I2C0_SCL"} <= names and len(nets) >= 5        # 전원·접지·I2C 2개·인터럽트
+    for n in nets:
+        assert n["note"] == "실물의 인쇄 표기를 확인하세요" and n["estimate"] is True
+    other = [n for n in g.by_type("Net") if not any(wiring.base_id(m) == inst["id"] for m in n["members"])]
+    assert other and not any(n.get("estimate") for n in other)
+    unknown = [i for i in open_issues(g, "E5-AI-PIN-UNKNOWN") if inst["id"] in i["targets"]]
+    assert unknown and "MOSI (SPI 미지원)" in unknown[0]["message"] and "LED (모르는 기능" in unknown[0]["message"]
+    assert not [i for i in g.by_type("Issue") if i.get("state", "open") == "open" and i["severity"] == "error"
+                and str(i["rule_id"]).startswith(("E5", "ERC"))]
+
+
+def test_ai_pins_unpaired_bus_is_unmapped():
+    from hwcopilot.services import wiring
+    inst = {"origin": "ai_proposed", "catalog_id": None, "pins": [{"name": "TX", "function": "uart_tx"},
+                                                                  {"name": "SDA", "function": "sda"}]}
+    pp = wiring.pins_for(inst)
+    assert pp["bus"] == {} and {u["pin"] for u in pp["unmapped"]} == {"TX", "SDA"}
+    assert wiring.pins_for({"origin": "ai_proposed", "catalog_id": None, "pins": []}) is None
