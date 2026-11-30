@@ -146,6 +146,26 @@ def _catalog_cmd(args) -> int:
     return 0
 
 
+def _ai_check(yes: bool) -> int:
+    """AI 연결 점검. 꺼져 있으면 설정만 보여 주고 1. 켜져 있으면 비용을 알리고 확인(--yes 또는 y 입력)을 받은 뒤에만
+    짧은 시험 호출 1번. 확인이 없으면 부르지 않고 2 (대화형이 아니면 묻지 않고 2)."""
+    import sys
+    from . import llm as _llm
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")   # Windows 콘솔(cp949)에서 안내 문구가 깨지지 않게 먼저
+    if not _llm.LLM().available():
+        return _llm._main([]) or 1                  # 설정만 출력, API 호출 없음
+    print("주의: 실제 API 호출 1회, 비용 발생 (아주 짧은 요청).")
+    if not yes:
+        if not sys.stdin.isatty():
+            print("확인 없이는 부르지 않습니다. 계속하려면 --yes 를 붙여 다시 실행하세요.")
+            return 2
+        if input("계속할까요? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("취소했습니다 (호출하지 않음).")
+            return 2
+    return _llm._main(["--ping"])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="hwcopilot")
     ap.add_argument("--out", default="project.json", help="프로젝트 그래프 파일")
@@ -159,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     # 주지 않으면 실행할 때마다 실제 오늘 날짜를 쓴다 (주면 그 날짜로 고정: 시험·재현용)
     n.add_argument("--today", default=None, type=lambda s: date.fromisoformat(s).isoformat())
     sub.add_parser("status", parents=[out_opt])
+    aic = sub.add_parser("ai-check", help="AI 연결 점검: 키·게이트웨이 확인 후 짧은 시험 호출 1번 (사용료 발생)")
+    aic.add_argument("--yes", action="store_true", help="비용 확인 질문 없이 바로 시험 호출")
     a = sub.add_parser("answer", parents=[out_opt])
     a.add_argument("key")
     a.add_argument("value")
@@ -205,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--by", help="확인한 사람 이름")
     sp.add_argument("--role", help="확인한 사람 역할 (안전 확인 단계는 보호자 또는 지도교사)")
     args = ap.parse_args(argv)
+    if args.cmd == "ai-check":
+        return _ai_check(args.yes)
 
     # 산출물 저장소(CAD 소스·STEP·DXF·그림)는 프로젝트 파일 옆 폴더에 둔다 (환경변수가 있으면 그쪽)
     import os

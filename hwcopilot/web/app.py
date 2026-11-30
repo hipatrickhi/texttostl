@@ -250,8 +250,11 @@ async def health(request: Request) -> Response:
 
 
 async def meta(request: Request) -> Response:
-    from ..llm import LLM
-    return JSONResponse({"ai_enabled": LLM().available(), "name": "하드웨어 AI 코파일럿"})
+    from ..llm import ai_summary
+    # 배포에서 AI 가 켜져 있는지 확인하는 용도. 고정 코드만 싣는다 (키·주소·예외 원문 없음)
+    s = ai_summary()
+    # ai_enabled 는 옛 칸 (하위호환): ai == "on" 과 같다
+    return JSONResponse({**s, "ai_enabled": s["ai"] == "on", "name": "하드웨어 AI 코파일럿"})
 
 
 async def index(request: Request) -> Response:

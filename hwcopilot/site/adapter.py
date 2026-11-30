@@ -24,7 +24,7 @@ CAD_FORMATS = ("stl", "step", "3mf")
 
 def category(role: str) -> str:
     role = role or ""
-    if role.startswith("sensor"):
+    if role.startswith("sensor") or role.endswith("_sensor"):
         return "센서"
     if role in ("controller", "motor_driver", "esc"):
         return "제어"
@@ -131,6 +131,18 @@ def _parts(g: ProjectGraph, pid: str) -> tuple[list[dict[str, Any]], dict[str, s
             part["sources"] = sources
         parts.append(part)
         colors[n["id"]] = COLOR[cat]
+    # 카탈로그에 없어 엔진이 고르지 못한 블록 (예: 마우스 센서·스위치). 빼면 설계가 엉뚱해 보이므로 '직접 고를 부품'으로 싣는다.
+    chosen = {n.get("block") for n in _nodes(g, "PartInstance")}
+    for s in _nodes(g, "PartSpec"):
+        b = g.nodes.get(s.get("block") or "") or {}
+        if not b or b["id"] in chosen or not s.get("unverified"):
+            continue
+        cat = category(b.get("role", ""))
+        parts.append({"id": b["id"], "name": b.get("name") or b["id"], "quantity": 1, "category": cat,
+                      "spec": "부품 카탈로그에 아직 없어요 · 직접 골라 주세요" + (f" — {b['why']}" if b.get("why") else ""),
+                      "query": b.get("name") or "", "role": b.get("role", ""), "kind": kind(b.get("role", "")),
+                      "unlisted": True})
+        colors[b["id"]] = COLOR[cat]
     for c in _nodes(g, "CustomPart"):
         geo = c.get("geometry") or {}
         dims = geo.get("bbox_mm")
@@ -224,15 +236,16 @@ def _steps(g: ProjectGraph, pid: str) -> list[dict[str, str]]:
     return out
 
 
-def _warnings(g: ProjectGraph) -> list[str]:
+def _warnings(g: ProjectGraph, ai_used: bool = False) -> list[str]:
     seen: list[str] = []
     for n in _nodes(g, "Issue"):
         if n.get("severity") in ("error", "warning") and n.get("state", "open") == "open":
             msg = (n.get("message") or "").strip()
             if msg and msg not in seen:
                 seen.append(msg)
+    who = "AI 와 규칙 기반 엔진의 자동 설계예요" if ai_used else "AI 없이 규칙만으로 만든 설계예요"
     return seen[:MAX_WARNINGS] + [
-        "규칙 기반 엔진의 자동 설계예요. 가격·재고·치수는 구매·출력 전에 데이터시트와 판매처에서 확인해 주세요."]
+        f"{who}. 가격·재고·치수는 구매·출력 전에 데이터시트와 판매처에서 확인해 주세요."]
 
 
 def _scene(g: ProjectGraph, prompt: str, parts: list[dict[str, Any]], colors: dict[str, str],
@@ -262,6 +275,40 @@ def _scene(g: ProjectGraph, prompt: str, parts: list[dict[str, Any]], colors: di
     return prims[:MAX_PRIMITIVES], [hi[0] - lo[0], hi[2] - lo[2], hi[1] - lo[1]]
 
 
+# ai_log 의 engine 이름 → 화면에 쓰는 단계 이름 (없으면 이름 그대로)
+STAGE_NAMES = {"E1": "요구사항 정리", "E2": "기능 구성", "E3": "부품 선택", "E4": "카탈로그 확인", "E5": "배선",
+               "E6": "3D 부품 설계", "E7": "배치", "E8": "제작 파일", "E9": "조립 안내", "E10": "펌웨어",
+               "E11": "분석", "E12": "문서", "E13": "검증", "E14": "안전 검토", "SITE-3D": "3D 개념 모델"}
+
+
+# 3D 개념 모델 그림(SITE-3D)은 설계 판단이 아니므로 "AI 가 설계했다"의 근거로 세지 않는다
+_NOT_DESIGN = ("SITE-3D",)
+
+
+def ai_report(g: ProjectGraph) -> dict[str, Any]:
+    """이번 설계에서 AI 가 실제로 쓰였는지. used = 설계 단계(SITE-3D 제외)에서 성공한 호출이 1개 이상.
+    {used, reason(쓰이지 않았을 때 고정 문장), reason_code, failed(성공 없이 실패만 한 단계 이름), usage(엔진별 통계)}
+    reason_code: all_failed / not_called / off_flag·no_key 등 llm.REASONS 의 코드 / 쓰였으면 None."""
+    from ..llm import LLM, ai_usage
+    usage = ai_usage(g.ai_log)
+    design = {e: c for e, c in usage.items() if e not in _NOT_DESIGN}
+    ok = sum(c["ok"] for c in design.values())
+    failed = [STAGE_NAMES.get(e, e) for e, c in usage.items() if c["failed"] and not c["ok"]]
+    reason = code = None
+    if not ok:
+        if any(c["ok"] + c["failed"] for c in design.values()):
+            reason, code = "AI 호출이 모두 실패했어요", "all_failed"
+        else:
+            llm = LLM()
+            code = "not_called" if llm.available() else (llm.reason_code or "client_error")
+            reason = ("이번 설계에서 AI 를 부르지 않았어요" if llm.available()
+                      else "AI 가 꺼져 있어요" if llm.reason_code == "off_flag"
+                      else "서버의 AI 설정이 끝나지 않았어요")
+        if any(usage.get(e, {}).get("ok") for e in _NOT_DESIGN):
+            reason += " — 3D 개념 모델 그림에만 AI 를 썼어요"
+    return {"used": ok > 0, "reason": reason, "reason_code": code, "failed": failed, "usage": usage}
+
+
 def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[str, Any]:
     parts, colors = _parts(g, pid)
     primitives, extent = _scene(g, prompt, parts, colors, ai)
@@ -273,8 +320,12 @@ def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[
                    for r in reqs if r.get("origin") == "domain_default"][:4]
     assumptions += [f"아직 정하지 않았어요: {q.get('text')}" for q in _nodes(g, "OpenQuestion")
                     if q.get("state", "open") == "open"][:2]
-    summary = (f"규칙 기반 엔진이 요구사항 {len(reqs)}개, 기능 블록 {len(blocks)}개, 부품 {len(bought)}종"
+    unlisted = [p for p in parts if p.get("unlisted")]
+    ai_info = ai_report(g)
+    who = "AI 와 규칙 기반 엔진이" if ai_info["used"] else "규칙 기반 엔진이"
+    summary = (f"{who} 요구사항 {len(reqs)}개, 기능 블록 {len(blocks)}개, 부품 {len(bought)}종"
                + (f", 3D 출력 부품 {len(printed)}개(STL·STEP 포함)" if printed else "")
+               + (f", 카탈로그에 없어 직접 골라야 할 부품 {len(unlisted)}종" if unlisted else "")
                + f"을 정리했어요. 배선도·조립 단계·연구 문서 전체는 상세 화면(/p/{pid})에서 볼 수 있어요.")
     n_parts = len(parts)
     return {
@@ -288,7 +339,8 @@ def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[
         "primitives": primitives,
         "connections": _connections(g, set(colors)),
         "steps": _steps(g, pid),
-        "warnings": _warnings(g),
+        "warnings": _warnings(g, ai_info["used"]),
+        "ai": ai_info,
         "engine": {"projectId": pid, "detailUrl": f"/p/{pid}",
                    "files": [s for p in printed for s in p.get("sources", [])]},
     }
