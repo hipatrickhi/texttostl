@@ -186,3 +186,34 @@ def test_concept_valid_logs_reason():
     assert _valid({"primitives": [{"partId": "nope", "shape": "box"}]}, {"P1"}, log) is None
     assert [e["reason"] for e in log][-1].startswith("쓸 수 있는 도형이 6개 미만")
     assert _valid({"primitives": []}, set()) is None   # 기존 호출 형식(log 없음)도 그대로
+
+
+# ======================================================== 4-E: 화면 요약 "AI 제안 n개 중 m개 사용, k개 보류"
+from hwcopilot.ai_discard import proposal_counts, proposal_text  # noqa: E402
+
+
+def test_summary_counts_used_held():
+    g = ProjectGraph("t")
+    g.nodes = {
+        "REQ-1": {"id": "REQ-1", "type": "Requirement", "origin": "ai_extracted"},
+        "REQ-2": {"id": "REQ-2", "type": "Requirement", "origin": "ai_inferred"},
+        "REQ-3": {"id": "REQ-3", "type": "Requirement", "origin": "brief"},
+        "FB-1": {"id": "FB-1", "type": "FunctionBlock", "origin": "ai_suggested"},
+        "FB-2": {"id": "FB-2", "type": "FunctionBlock", "origin": "designer"},
+        "PI-1": {"id": "PI-1", "type": "PartInstance", "origin": "ai_proposed"},
+        "PI-2": {"id": "PI-2", "type": "PartInstance", "origin": "rule"},
+    }
+    record_discard(g.ai_log, "E1", {}, "인용이 원문에 없음")
+    record_discard(g.ai_log, "E2", {}, "role 형식")
+    record_discard(g.ai_log, "E1", {}, "사용자 답변 우선", kind="overridden")
+    g.rejections = [{"ai_generated": True, "rules": ["G-007"]}, {"ai_generated": False}]
+    c = proposal_counts(g)
+    assert c == {"n": 8, "used": 5, "held": 3, "overridden": 1}
+    assert proposal_text(c) == "AI 제안 8개 중 5개 사용, 3개 보류 (규칙·사용자 값 우선 1개)"
+    assert proposal_text(proposal_counts(ProjectGraph("빈"))) == ""
+
+
+def test_design_summary_shows_ai_counts():
+    g, _r = run_e1(E1_REPLY)
+    s = to_design(g, "PID", BRIEF)["summary"]
+    assert "AI 제안" in s and "개 사용" in s

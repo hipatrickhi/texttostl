@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..ai_discard import record_discard
+from ..ai_discard import proposal_counts, proposal_text, record_discard
 from ..graph.store import ProjectGraph
 from ..services import wiring
 
@@ -281,6 +281,9 @@ def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[
     summary = (f"규칙 기반 엔진이 요구사항 {len(reqs)}개, 기능 블록 {len(blocks)}개, 부품 {len(bought)}종"
                + (f", 3D 출력 부품 {len(printed)}개(STL·STEP 포함)" if printed else "")
                + f"을 정리했어요. 배선도·조립 단계·연구 문서 전체는 상세 화면(/p/{pid})에서 볼 수 있어요.")
+    ai_line = proposal_text(proposal_counts(g))
+    if ai_line:
+        summary += f" {ai_line}."
     n_parts = len(parts)
     return {
         "title": (prompt.split(",")[0].strip() or "새 설계")[:80],

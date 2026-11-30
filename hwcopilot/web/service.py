@@ -16,6 +16,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from ..ai_discard import proposal_counts
 from ..engines.base import RunResult, Task
 from ..engines.e0_orchestrator import Job, Orchestrator
 from ..engines.e13_verify import Gate
@@ -261,6 +262,8 @@ def view(pid: str) -> dict[str, Any]:
         "change_requests": [c for c in _nodes(g, "ChangeRequest") if c.get("state") not in ("done", "rejected")],
         "log": docs.log_entries(g)[-80:],
         "docs": list(DOC_FILES), "ai_enabled": LLM().available(),
+        "ai_discards": [e for e in g.ai_log if e.get("kind") in ("discarded", "overridden")],
+        "ai_proposals": proposal_counts(g),
     }
 
 
