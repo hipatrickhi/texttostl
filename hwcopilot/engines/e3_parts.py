@@ -16,7 +16,9 @@ AI가 맡는 부분 : 절충 설명 문장  [HWCOPILOT_USE_AI=1 일 때, 숫자�
 from __future__ import annotations
 
 import itertools
+import json
 import math
+import time
 from typing import Any
 
 from ..services import catalog, compat, sizing
@@ -53,6 +55,43 @@ _AI_SCHEMA = {
 }
 _AI_SYSTEM = ("너는 고등학생에게 부품 선택의 절충을 설명하는 조교다. 주어진 3안(권장·저예산·고성능)과 계산 결과만 "
               "근거로, 블록마다 두 문장 이내로 설명한다. 새 숫자나 새 부품을 만들지 않는다.")
+
+
+# 카탈로그 밖 부품 제안 (지시 1-D). 핀 function 어휘는 services/wiring.py pins_for 와 같다. SPI 는 아직 배선 미지원.
+PIN_FUNCTIONS = ("vcc", "vin", "v_motor", "v_servo", "gnd", "digital_out", "digital_in", "digital_io", "interrupt",
+                 "pwm", "analog_out", "sda", "scl", "uart_tx", "uart_rx", "other")
+_PROPOSE_SCHEMA = {
+    "type": "object",
+    "properties": {"proposals": {"type": "array", "items": {
+        "type": "object",
+        "properties": {
+            "block": {"type": "string"},
+            "name": {"type": "string"},
+            "maker": {"type": ["string", "null"]},
+            "mpn": {"type": ["string", "null"]},
+            "key_specs": {"type": "array", "items": {
+                "type": "object", "properties": {"key": {"type": "string"}, "value": {"type": "number"},
+                                                 "unit": {"type": "string"}},
+                "required": ["key", "value", "unit"], "additionalProperties": False}},
+            "interfaces": {"type": "array", "items": {"type": "string"}},
+            "pins": {"type": "array", "items": {
+                "type": "object", "properties": {"name": {"type": "string"},
+                                                 "function": {"type": "string", "enum": list(PIN_FUNCTIONS)}},
+                "required": ["name", "function"], "additionalProperties": False}},
+            "why": {"type": "string"},
+            "search_query": {"type": "string"},
+        },
+        "required": ["block", "name", "maker", "mpn", "key_specs", "interfaces", "pins", "why", "search_query"],
+        "additionalProperties": False}}},
+    "required": ["proposals"], "additionalProperties": False,
+}
+_PROPOSE_SYSTEM = ("너는 고등학생 하드웨어 프로젝트의 부품 담당이다. 부품 카탈로그에 후보가 없는 블록마다, 실제로 살 수 있는 "
+                   "구체적인 부품 하나를 제안한다. block 에는 주어진 역할 이름을 그대로 쓴다. key_specs 의 value 는 숫자, "
+                   "unit 은 반드시 적는다 (전류는 i_typ/i_max, 전압은 v_min/v_max 처럼). 동작 전류를 알면 꼭 넣는다. "
+                   "pins 는 모듈의 실제 핀 표기와 기능(정해진 어휘, 맞는 것이 없으면 other)을 적는다. "
+                   "search_query 는 판매처에서 그대로 검색할 영문 검색어다. 모르는 수치는 지어내지 말고 빼라.")
+_AI_PART_FIELDS = ("origin", "key_specs", "pins", "why", "search_query")      # AI 제안 부품에만 있는 필드
+_CATALOG_PART_FIELDS = ("snapshot", "tier", "data_grade", "kind")           # 카탈로그 부품에만 있는 필드
 
 
 def _mid(offer: dict[str, Any]) -> float:
@@ -257,7 +296,8 @@ class PartsEngine(Engine):
         existing_spec = {s["block"]: s for s in g.by_type("PartSpec")}
         existing_inst = {p["block"]: p for p in g.by_type("PartInstance")}
         locked = {b["role"]: existing_inst[b["id"]]["catalog_id"] for b in fblocks
-                  if b["id"] in existing_inst and "catalog_id" in existing_inst[b["id"]].get("locked_fields", [])}
+                  if b["id"] in existing_inst and existing_inst[b["id"]].get("catalog_id")
+                  and "catalog_id" in existing_inst[b["id"]].get("locked_fields", [])}
         # 설명에서 보드를 지정했으면 (E1 의 metric="controller" 요구사항) 그 보드로 고정한다 — 사용자 고정과 같은 경로.
         # 조합이 안 맞아도 다른 보드로 몰래 바꾸지 않고 이유를 알린다. 사용자가 부품을 직접 고정했으면 그쪽이 우선.
         self._requested: dict[str, str] = {}
@@ -293,6 +333,8 @@ class PartsEngine(Engine):
             p.calcs.extend(final["calcs"])
 
         n_parts = 0
+        n_ai = 0
+        ai_props = self._propose(missing, blocks, existing_inst)
         for b in fblocks:
             role, bid = b["role"], b["id"]
             spec_node: dict[str, Any] = {"type": "PartSpec", "block": bid, "role": role,
@@ -303,6 +345,20 @@ class PartsEngine(Engine):
                 if not any(cr.get("to") == "E6" and bid in cr.get("targets", []) for cr in g.by_type("ChangeRequest")):
                     p.add_node({"id": f"$cr_{bid}", "type": "ChangeRequest", "frm": self.code, "to": "E6",
                                 "targets": [bid], "reason": f"{b['name']}: {custom[role]}", "state": "open"})
+                continue
+            ex_inst = existing_inst.get(bid)
+            if ex_inst and ex_inst.get("origin") == "ai_proposed" and (
+                    ex_inst.get("status") == "locked" or "catalog_id" in ex_inst.get("locked_fields", [])):
+                n_ai += 1                # 사용자가 잠근 AI 제안 부품은 다시 고르지 않는다
+                continue
+            ai_part = ai_props.get(bid) if (role in missing or not final) else None
+            if ai_part is not None:      # 카탈로그 밖 부품을 AI 제안 · 미검증으로 살린다 (1-D)
+                spec_node.update(options=[], unverified=True, ai_proposed=True, reason=missing.get(role, "후보 없음"),
+                                 verified="unverified")
+                self._upsert(p, existing_spec.get(bid), spec_node)
+                if ai_part:              # 빈 dict = 이미 있는 AI 제안을 그대로 둔다 (다시 묻지 않음)
+                    self._put_inst(p, existing_inst.get(bid), bid, ai_part)
+                n_ai += 1
                 continue
             if role in missing or not final:
                 spec_node.update(options=[], unverified=True, reason=missing.get(role, "후보 없음"), verified="unverified")
@@ -334,15 +390,7 @@ class PartsEngine(Engine):
                     "interfaces": part.get("interfaces", []), "mech": part.get("mech", {}),
                     "snapshot": catalog.snapshot(part), "offer": catalog.best_offer(part, domestic_only),
                     "tier": chosen_tier, "data_grade": catalog.part_grade(part), "verified": "ai_estimate"}
-            ex = existing_inst.get(bid)
-            if ex is None:
-                ref = f"$p_{bid}"
-                p.add_node({"id": ref, **inst})
-                p.add_edge(ref, "implements", bid)
-            else:
-                self._upsert(p, ex, inst)
-                if (ex["id"], "implements", bid) not in g.edges:
-                    p.add_edge(ex["id"], "implements", bid)
+            self._put_inst(p, existing_inst.get(bid), bid, inst)
             n_parts += 1
 
         if not p.ops:
@@ -360,6 +408,8 @@ class PartsEngine(Engine):
             msg += ", 저예산안도 예산 초과"
         if custom:
             msg += f", 전용 설계 {len(custom)}개 → E6"
+        if n_ai:
+            msg += f", AI 제안 {n_ai}개 (미검증)"
         if missing:
             msg += f", 사람 검토 필요 {len(missing)}개"
         status = "ok"
@@ -377,6 +427,57 @@ class PartsEngine(Engine):
             msg += f" — {missing['controller']}"
         return RunResult(self.code, status, msg, revs=[res.rev or 0], issues=final["issues"] if final else [])
 
+    def _put_inst(self, p, ex: dict[str, Any] | None, bid: str, inst: dict[str, Any]) -> None:
+        """PartInstance 를 만들거나 고친다. 카탈로그 부품 <-> AI 제안 부품으로 바뀌면 상대편 전용 필드를 지운다."""
+        if ex is None:
+            ref = f"$p_{bid}"
+            p.add_node({"id": ref, **inst})
+            p.add_edge(ref, "implements", bid)
+            return
+        if ex.get("status") != "locked":
+            other = _CATALOG_PART_FIELDS if inst.get("origin") == "ai_proposed" else _AI_PART_FIELDS
+            drop = [k for k in other if k in ex and k not in inst and k not in ex.get("locked_fields", [])]
+            if drop:
+                p.unset(ex["id"], *drop)
+        self._upsert(p, ex, inst)
+        if (ex["id"], "implements", bid) not in self.graph.edges:
+            p.add_edge(ex["id"], "implements", bid)
+
+    def _propose(self, missing: dict[str, str], blocks: dict[str, dict[str, Any]],
+                 existing_inst: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """카탈로그에 후보가 없는 블록(제어 보드 제외)마다 AI 제안 부품을 받는다. 호출은 한 번.
+        반환 {block_id: PartInstance 필드} — 빈 dict 는 '이미 있는 AI 제안을 그대로 둔다'."""
+        g = self.graph
+        out: dict[str, dict[str, Any]] = {}
+        ask: dict[str, dict[str, Any]] = {}
+        for role, why in missing.items():
+            b = blocks.get(role)
+            if b is None or role == "controller":
+                continue
+            ex = existing_inst.get(b["id"])
+            if ex and ex.get("origin") == "ai_proposed":
+                out[b["id"]] = {}
+            else:
+                ask[role] = {"block": role, "name": b.get("name"), "purpose": b.get("why") or b.get("name"),
+                             "why_missing": why}
+        if not ask or not self.llm.available():
+            return out
+        brief = next((x.get("text") for x in g.by_type("Brief")), "")
+        ai = self.tool("llm.propose", self.llm.json, system=_PROPOSE_SYSTEM, schema=_PROPOSE_SCHEMA,
+                       prompt=json.dumps({"project": brief, "blocks": list(ask.values())}, ensure_ascii=False),
+                       engine=self.code, log=g.ai_log)
+        for pr in (ai or {}).get("proposals", []):
+            inst, reason = _proposal_inst(pr, ask, blocks)
+            if inst is None:
+                # TODO: ai_discard.record_discard 로 교체
+                g.ai_log.append({"engine": self.code, "kind": "discarded",
+                                 "item": json.dumps(pr, ensure_ascii=False)[:200], "reason": reason,
+                                 "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
+                continue
+            out[blocks[pr["block"]]["id"]] = inst
+            ask.pop(pr["block"], None)            # 한 블록에 제안 하나
+        return out
+
     def _upsert(self, p, existing: dict[str, Any] | None, node: dict[str, Any]) -> None:
         if existing is None:
             p.add_node(node)
@@ -387,6 +488,38 @@ class PartsEngine(Engine):
         changed = {k: v for k, v in node.items() if k != "type" and k not in locked and existing.get(k) != v}
         if changed:
             p.update(existing["id"], **changed)
+
+
+
+def _proposal_inst(pr: dict[str, Any], ask: dict[str, Any], blocks: dict[str, dict[str, Any]]
+                   ) -> tuple[dict[str, Any] | None, str]:
+    """AI 제안 하나를 검사해 PartInstance 필드로. 실패하면 (None, 이유). 수치는 key_specs 에만 둔다 (specs 에 두면
+    안전 판정 services/safety.py 가 조용히 쓴다)."""
+    role = pr.get("block") if isinstance(pr, dict) else None
+    if role not in ask:
+        return None, "요청하지 않은 블록이거나 이미 제안을 받은 블록"
+    name, why, query = (str(pr.get(k) or "").strip() for k in ("name", "why", "search_query"))
+    if not (name and why and query):
+        return None, "이름·이유·검색어 중 빈 칸이 있음"
+    specs = []
+    for s in pr.get("key_specs") or []:
+        v = s.get("value") if isinstance(s, dict) else None
+        if (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                and str(s.get("key") or "").strip() and str(s.get("unit") or "").strip()):
+            specs.append({"key": str(s["key"]).strip(), "value": v, "unit": str(s["unit"]).strip()})
+    pins = [{"name": str(x["name"]).strip(), "function": x["function"]} for x in pr.get("pins") or []
+            if isinstance(x, dict) and str(x.get("name") or "").strip() and x.get("function") in PIN_FUNCTIONS]
+    itfs = []
+    for i in pr.get("interfaces") or []:
+        kind = (i.get("kind") if isinstance(i, dict) else i) or ""
+        if str(kind).strip():
+            itfs.append({"kind": str(kind).strip().upper()})
+    b = blocks[role]
+    return {"type": "PartInstance", "block": b["id"], "role": role, "qty": 1, "catalog_id": None,
+            "origin": "ai_proposed", "verified": "ai_estimate", "name": name[:120],
+            "maker": pr.get("maker") or None, "mpn": pr.get("mpn") or None, "key_specs": specs,
+            "interfaces": itfs, "pins": pins, "why": why[:400], "search_query": query[:160],
+            "offer": None, "mech": {}}, ""
 
 
 ENGINE = PartsEngine

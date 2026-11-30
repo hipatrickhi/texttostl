@@ -192,3 +192,151 @@ def test_knowledge_gap_failure_does_not_raise(tmp_path, monkeypatch):
     add_ai_part(g)
     monkeypatch.setattr(gaps, "load", lambda *a, **k: (_ for _ in ()).throw(OSError("디스크 오류")))
     assert gaps.record(g, "PID-A", tmp_path / "x.json") == 0
+
+
+# ── 1-D E3 AI 제안 경로 ──────────────────────────────────────────────────
+
+class FakeLLM:
+    """응답을 호출 순서가 아니라 스키마(무엇을 묻는가)로 고른다 — E3 의 절충 설명(explanations)과
+    부품 제안(proposals)이 섞이지 않게. 실제 API 는 부르지 않는다."""
+
+    def __init__(self, proposals: list[dict[str, Any]] | None = None, on: bool = True):
+        self.proposals = proposals or []
+        self.on = on
+        self.calls: list[dict[str, Any]] = []
+
+    def available(self):
+        return self.on
+
+    def json(self, *, system, prompt, schema, engine, log=None, **kw):
+        key = next(iter(schema.get("properties", {})), "")
+        self.calls.append({"engine": engine, "key": key, "prompt": prompt})
+        if log is not None:
+            log.append({"engine": engine, "prompt": prompt, "response": "{}"})
+        if key == "proposals":
+            return {"proposals": self.proposals}
+        if key == "explanations":
+            return {"explanations": []}
+        return None
+
+    def n(self, key: str) -> int:
+        return sum(1 for c in self.calls if c["key"] == key)
+
+
+def _prop(block: str, name: str, **kw) -> dict[str, Any]:
+    base = {"block": block, "name": name, "maker": None, "mpn": None, "interfaces": ["I2C"],
+            "key_specs": [{"key": "i_typ", "value": 20, "unit": "mA"}], "pins": MOUSE_PINS[:2],
+            "why": f"{name} 이 이 기능을 맡는다", "search_query": f"{name} module"}
+    base.update(kw)
+    return base
+
+
+MOUSE_PROPOSALS = [
+    _prop("motion_sensor", "PAW3395 광센서 모듈",
+          key_specs=[{"key": "i_typ", "value": 20, "unit": "mA"}, {"key": "dpi", "value": 26000, "unit": ""}],
+          pins=MOUSE_PINS),
+    _prop("button_input", "Omron D2FC-F-7N 마이크로 스위치", interfaces=[],
+          pins=[{"name": "COM", "function": "gnd"}, {"name": "NO", "function": "digital_out"}]),
+    _prop("controller", "아무 보드"),                    # 제어 보드는 제안 대상이 아니다 → 버림
+]
+
+
+def _add_block(g: ProjectGraph, role: str, name: str, n: int) -> str:
+    bid = f"BLK-{n:03d}"
+    g.nodes[bid] = {"id": bid, "type": "FunctionBlock", "role": role, "name": name, "verified": "ai_estimate"}
+    return bid
+
+
+def _mouse_graph() -> ProjectGraph:
+    g, _ = build()
+    _add_block(g, "motion_sensor", "움직임 감지", 80)
+    _add_block(g, "button_input", "클릭 버튼", 81)
+    return g
+
+
+def _run_e3(g: ProjectGraph, llm) -> Any:
+    from hwcopilot.engines.e3_parts import PartsEngine
+    return PartsEngine(g, llm).run(Task("again"))
+
+
+def _inst(g: ProjectGraph, bid: str) -> dict[str, Any] | None:
+    return next((p for p in g.by_type("PartInstance") if p.get("block") == bid), None)
+
+
+def test_e3_ai_proposal_fake_llm():
+    g = _mouse_graph()
+    fake = FakeLLM(MOUSE_PROPOSALS)
+    res = _run_e3(g, fake)
+    assert res.status in ("ok", "needs_review"), res.message
+    assert fake.n("proposals") == 1 and fake.n("explanations") == 1     # 빠진 블록 전부를 한 번에 묻는다
+    sent = json.loads(next(c["prompt"] for c in fake.calls if c["key"] == "proposals"))
+    assert {b["block"] for b in sent["blocks"]} == {"motion_sensor", "button_input"}   # 제어 보드는 묻지 않음
+    sensor, button = _inst(g, "BLK-080"), _inst(g, "BLK-081")
+    for p in (sensor, button):
+        assert p and p["origin"] == "ai_proposed" and p["catalog_id"] is None and p["verified"] == "ai_estimate"
+        assert p["search_query"] and p["why"] and "specs" not in p and p["offer"] is None
+    assert {"key": "i_typ", "value": 20, "unit": "mA"} in sensor["key_specs"]
+    assert not any(s["key"] == "dpi" for s in sensor["key_specs"])       # 단위 없는 수치는 버린다
+    assert sensor["interfaces"] == [{"kind": "I2C"}] and sensor["pins"] == MOUSE_PINS
+    spec = next(s for s in g.by_type("PartSpec") if s["block"] == "BLK-080")
+    assert spec["unverified"] is True and spec["ai_proposed"] is True
+    assert "AI 제안 2개" in res.message
+    assert [e for e in g.ai_log if e.get("kind") == "discarded" and "controller" in e["item"]]
+    assert _inst(g, "BLK-001") and _inst(g, "BLK-001")["catalog_id"]     # 제어 보드는 카탈로그 그대로
+
+
+def test_e3_ai_off_unchanged():
+    g = _mouse_graph()
+    fake = FakeLLM(MOUSE_PROPOSALS, on=False)
+    _run_e3(g, fake)
+    assert not fake.calls
+    assert _inst(g, "BLK-080") is None and _inst(g, "BLK-081") is None
+    spec = next(s for s in g.by_type("PartSpec") if s["block"] == "BLK-080")
+    assert spec["unverified"] is True and not spec.get("ai_proposed")
+
+
+def test_e3_rerun_no_second_call():
+    g = _mouse_graph()
+    fake = FakeLLM(MOUSE_PROPOSALS)
+    _run_e3(g, fake)
+    before = dict(_inst(g, "BLK-080"))
+    fake.proposals = [_prop("motion_sensor", "다른 센서")]
+    _run_e3(g, fake)
+    assert fake.n("proposals") == 1                                     # 이미 AI 제안이 있으면 다시 묻지 않음
+    assert _inst(g, "BLK-080")["name"] == before["name"]
+    # AI 를 끈 뒤 다시 돌려도 이미 받은 제안은 남는다
+    _run_e3(g, FakeLLM(on=False))
+    assert _inst(g, "BLK-080")["origin"] == "ai_proposed"
+
+
+def test_e3_catalog_replaces_ai_unsets_fields():
+    g, _ = build()
+    drv = _make_ai(g, "motor_driver")                  # 카탈로그에 후보가 있는 역할을 AI 제안으로 바꿔 둔다
+    _run_e3(g, FakeLLM(on=False))
+    p = g.nodes[drv["id"]]
+    assert p["catalog_id"] and p.get("snapshot") and p.get("tier")
+    for k in ("origin", "key_specs", "pins", "why", "search_query"):
+        assert k not in p, k
+
+
+def test_e3_ai_replaces_catalog_unsets_fields():
+    g = _mouse_graph()
+    from hwcopilot.services import catalog
+    real = catalog.get("cat:mcu/rpi_pico")
+    old = {"type": "PartInstance", "block": "BLK-080", "role": "motion_sensor", "qty": 1,
+           "catalog_id": real["id"], "name": "옛 부품", "kind": "canonical", "snapshot": {"x": 1}, "tier": "budget",
+           "data_grade": "estimate", "verified": "ai_estimate", "offer": None, "mech": {}}
+    g.nodes["PRT-080"] = {"id": "PRT-080", **old}
+    _run_e3(g, FakeLLM(MOUSE_PROPOSALS))
+    p = g.nodes["PRT-080"]
+    assert p["origin"] == "ai_proposed" and p["catalog_id"] is None
+    for k in ("snapshot", "tier", "data_grade", "kind"):
+        assert k not in p, k
+
+
+def test_e3_locked_ai_part_kept():
+    g, _ = build()
+    drv = _make_ai(g, "motor_driver")
+    drv["locked_fields"] = ["catalog_id"]
+    _run_e3(g, FakeLLM(on=False))
+    assert g.nodes[drv["id"]]["origin"] == "ai_proposed" and g.nodes[drv["id"]]["catalog_id"] is None
