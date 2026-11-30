@@ -433,8 +433,9 @@ class PartsEngine(Engine):
             msg += f", 전용 설계 {len(custom)}개 → E6"
         if n_ai:
             msg += f", AI 제안 {n_ai}개 (미검증)"
-        if missing:
-            msg += f", 사람 검토 필요 {len(missing)}개"
+        left = [r for r in missing if not (r in blocks and blocks[r]["id"] in ai_props)]   # AI 제안으로 채운 것 제외
+        if left:
+            msg += f", 사람 검토 필요 {len(left)}개"
         status = "ok"
         if sel and not sel["valid"]:
             status = "needs_review"

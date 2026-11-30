@@ -200,8 +200,10 @@ class FakeLLM:
     """응답을 호출 순서가 아니라 스키마(무엇을 묻는가)로 고른다 — E3 의 절충 설명(explanations)과
     부품 제안(proposals)이 섞이지 않게. 실제 API 는 부르지 않는다."""
 
-    def __init__(self, proposals: list[dict[str, Any]] | None = None, on: bool = True):
+    def __init__(self, proposals: list[dict[str, Any]] | None = None, on: bool = True,
+                 blocks: list[dict[str, str]] | None = None):
         self.proposals = proposals or []
+        self.blocks = blocks or []
         self.on = on
         self.calls: list[dict[str, Any]] = []
 
@@ -217,6 +219,8 @@ class FakeLLM:
             return {"proposals": self.proposals}
         if key == "explanations":
             return {"explanations": []}
+        if key == "blocks" and engine == "E2":
+            return {"blocks": self.blocks}
         return None
 
     def n(self, key: str) -> int:
@@ -419,3 +423,62 @@ def test_ai_power_part_no_margins_and_off_unchanged():
     assert compat.ai_checks({}, [], {}) is None                     # AI 부품 없으면 그대로
     res = compat.ai_checks({}, [{"role": "power_source", "name": "AI 배터리"}], {})
     assert res["margins"] == {} and any(i["rule"] == "CMP-AI-POWER" for i in res["issues"])
+
+
+# ── 1-H 끝까지: "USB 마우스" ─────────────────────────────────────────────
+
+MOUSE_BLOCKS = [{"role": "motion_sensor", "name": "움직임 감지 광센서", "why": "마우스 이동을 읽는다"},
+                {"role": "button_input", "name": "클릭 버튼", "why": "왼쪽·오른쪽 클릭"}]
+
+
+def _mouse_run(llm) -> tuple[ProjectGraph, Orchestrator, list[Any]]:
+    g = ProjectGraph("mouse")
+    o = Orchestrator(g, llm)
+    res = o.start("USB 마우스", {"today": "2026-11-29", "answers": {"equipment": ["fdm", "soldering", "multimeter"]}})
+    return g, o, res
+
+
+def test_usb_mouse_end_to_end_fake_llm(tmp_path):
+    from hwcopilot.services import gaps
+    from hwcopilot.site.adapter import to_design
+    fake = FakeLLM(MOUSE_PROPOSALS, blocks=MOUSE_BLOCKS)
+    g, o, res = _mouse_run(fake)
+    ran = {r.engine for r in res}
+    assert {"E3", "E4", "E5", "E6", "E7", "E8", "E9", "E10", "E11", "E12", "E14"} <= ran
+    assert not [r for r in res if r.status == "failed"], [(r.engine, r.message) for r in res if r.status == "failed"]
+    # (1) 센서·스위치가 AI 제안 부품, search_query 있음
+    ai = {p["role"]: p for p in g.by_type("PartInstance") if p.get("origin") == "ai_proposed"}
+    assert set(ai) == {"motion_sensor", "button_input"}
+    assert all(p["search_query"] and p["catalog_id"] is None for p in ai.values())
+    assert fake.n("proposals") == 1
+    e3 = next(r for r in res if r.engine == "E3")
+    assert "AI 제안 2개" in e3.message and "사람 검토 필요" not in e3.message
+    # (3) catalog_id 없는 부품이 있어도 화면 변환까지 예외 없음
+    d = to_design(g, "PIDM", "USB 마우스")
+    shown = [p for p in d["parts"] if p.get("aiProposed")]
+    assert {p["name"] for p in shown} == {p["name"] for p in ai.values()}
+    assert all("AI 제안 · 미검증" in p["spec"] for p in shown)
+    assert o.bom()["rows"]
+    # (5) AI 추정 전류로 계산한 전원 예산이 추정 표시
+    assert next(s for s in g.by_type("PartSpec") if s["role"] == "power_regulation")["verified"] == "ai_estimate"
+    # 배선: AI 부품 넷에 확인 문구
+    ai_ids = set(p["id"] for p in ai.values())
+    from hwcopilot.services import wiring
+    ai_nets = [n for n in g.by_type("Net") if any(wiring.base_id(m) in ai_ids for m in n["members"])]
+    assert ai_nets and all(n.get("note") == "실물의 인쇄 표기를 확인하세요" for n in ai_nets)
+    # (4) 같은 프로젝트를 다시 실행해도 대기열 count 가 늘지 않음
+    path = tmp_path / "gaps.json"
+    gaps.record(g, "PIDM", path)
+    o.enqueue_all("again")
+    o.run()
+    gaps.record(g, "PIDM", path)
+    assert sorted(i["count"] for i in gaps.load(path)["items"].values()) == [1, 1]
+    assert fake.n("proposals") == 1                                  # 재실행에도 다시 묻지 않음
+
+
+def test_usb_mouse_ai_off_same_as_before():
+    # (2) AI 를 끄면 AI 제안 부품이 없고 (지금과 같은 결과), 엔진이 실패하지 않는다
+    g, _o, res = _mouse_run(FakeLLM(MOUSE_PROPOSALS, on=False, blocks=MOUSE_BLOCKS))
+    assert not [r for r in res if r.status == "failed"]
+    assert not [p for p in g.by_type("PartInstance") if p.get("origin") == "ai_proposed"]
+    assert not [s for s in g.by_type("PartSpec") if s.get("ai_proposed")]
