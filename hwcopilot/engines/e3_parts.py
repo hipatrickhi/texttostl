@@ -60,6 +60,59 @@ def _mid(offer: dict[str, Any]) -> float:
     return sum(offer["price_krw"]) / 2
 
 
+def sizing_context(req: dict[str, Any], blocks: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """요구사항·블록 → 사이징 문맥 ctx (compat.evaluate 의 입력). 순수 함수 (설계자 도구도 씀)."""
+    ctx: dict[str, Any] = {"calcs": []}
+
+    def t(metric: str, default: Any = None) -> Any:
+        r = req.get(metric)
+        return r["target"] if r and isinstance(r["target"], (int, float)) else default
+
+    mass = t("mass", 1.0)
+    ctx["mass_kg"] = mass
+    ctx["runtime_min"] = t("runtime") or t("flight_time")
+    if "drive_motor" in blocks:
+        n = blocks["drive_motor"]["spec"].get("qty", 2)
+        d = sizing.drive_requirements(mass, t("speed", 0.3), t("incline", 0.0), n, DEFAULTS["wheel_d_mm"])
+        ctx["drive"] = d["value"]
+        ctx["calcs"].append({"fn": "calc.drive_requirements", "inputs": d["inputs"], "output": d["value"]})
+    if "servo" in blocks:
+        s = sizing.servo_requirements(t("payload", 0.05), t("reach", 200.0))
+        ctx["servo"] = s["value"]
+        ctx["calcs"].append({"fn": "calc.servo_requirements", "inputs": s["inputs"], "output": s["value"]})
+    if "bldc_motor" in blocks:
+        n = blocks["bldc_motor"]["spec"].get("qty", 4)
+        m = sizing.multirotor_requirements(mass, t("thrust_to_weight", 2.0), n)
+        ctx["thrust"] = m["value"]
+        ctx["calcs"].append({"fn": "calc.multirotor_requirements", "inputs": m["inputs"], "output": m["value"]})
+    return ctx
+
+
+def qty_for(role: str, blocks: dict[str, dict[str, Any]], derived: dict[str, Any]) -> int:
+    """역할의 개수. 드라이버·서보 전원은 계산(derived), ESC 는 모터 수를 따른다."""
+    if role == "motor_driver":
+        return derived.get("driver_qty", 1)
+    if role == "servo_power":
+        return derived.get("servo_power_qty", 1)
+    if role == "esc":
+        for r in ("bldc_motor", "thruster"):
+            if r in blocks:
+                return blocks[r]["spec"].get("qty", 1)
+    return int(blocks[role]["spec"].get("qty", 1))
+
+
+def build_selection(combo: dict[str, dict], blocks: dict[str, dict], ctx: dict[str, Any]) -> dict[str, dict]:
+    """{역할: 카탈로그 부품} → compat.evaluate 에 넣을 sel {역할: {part, qty}} (개수 보정 포함). 순수 함수."""
+    sel = {r: {"part": p, "qty": int(blocks[r]["spec"].get("qty", 1))} for r, p in combo.items()}
+    if "esc" in sel:
+        sel["esc"]["qty"] = qty_for("esc", blocks, {})
+    res = compat.evaluate(sel, ctx)
+    for r in ("motor_driver", "servo_power"):  # 개수가 계산에 따라 정해지는 역할
+        if r in sel:
+            sel[r]["qty"] = qty_for(r, blocks, res["derived"])
+    return sel
+
+
 class PartsEngine(Engine):
     code = "E3"
     name = "부품 추천"
@@ -71,30 +124,7 @@ class PartsEngine(Engine):
 
     # ------------------------------------------------------------------ 요구사항 → 사이징
     def _sizing(self, req: dict[str, Any], blocks: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        ctx: dict[str, Any] = {"calcs": []}
-
-        def t(metric: str, default: Any = None) -> Any:
-            r = req.get(metric)
-            return r["target"] if r and isinstance(r["target"], (int, float)) else default
-
-        mass = t("mass", 1.0)
-        ctx["mass_kg"] = mass
-        ctx["runtime_min"] = t("runtime") or t("flight_time")
-        if "drive_motor" in blocks:
-            n = blocks["drive_motor"]["spec"].get("qty", 2)
-            d = sizing.drive_requirements(mass, t("speed", 0.3), t("incline", 0.0), n, DEFAULTS["wheel_d_mm"])
-            ctx["drive"] = d["value"]
-            ctx["calcs"].append({"fn": "calc.drive_requirements", "inputs": d["inputs"], "output": d["value"]})
-        if "servo" in blocks:
-            s = sizing.servo_requirements(t("payload", 0.05), t("reach", 200.0))
-            ctx["servo"] = s["value"]
-            ctx["calcs"].append({"fn": "calc.servo_requirements", "inputs": s["inputs"], "output": s["value"]})
-        if "bldc_motor" in blocks:
-            n = blocks["bldc_motor"]["spec"].get("qty", 4)
-            m = sizing.multirotor_requirements(mass, t("thrust_to_weight", 2.0), n)
-            ctx["thrust"] = m["value"]
-            ctx["calcs"].append({"fn": "calc.multirotor_requirements", "inputs": m["inputs"], "output": m["value"]})
-        return ctx
+        return sizing_context(req, blocks)
 
     # ------------------------------------------------------------------ 후보 찾기 (조건 필터)
     def _candidates(self, blocks: dict[str, dict[str, Any]], domestic_only: bool,
@@ -140,25 +170,10 @@ class PartsEngine(Engine):
 
     @staticmethod
     def _qty(role: str, blocks: dict[str, dict[str, Any]], derived: dict[str, Any]) -> int:
-        if role == "motor_driver":
-            return derived.get("driver_qty", 1)
-        if role == "servo_power":
-            return derived.get("servo_power_qty", 1)
-        if role == "esc":
-            for r in ("bldc_motor", "thruster"):
-                if r in blocks:
-                    return blocks[r]["spec"].get("qty", 1)
-        return int(blocks[role]["spec"].get("qty", 1))
+        return qty_for(role, blocks, derived)
 
     def _build_sel(self, combo: dict[str, dict], blocks: dict[str, dict]) -> dict[str, dict]:
-        sel = {r: {"part": p, "qty": int(blocks[r]["spec"].get("qty", 1))} for r, p in combo.items()}
-        if "esc" in sel:
-            sel["esc"]["qty"] = self._qty("esc", blocks, {})
-        res = compat.evaluate(sel, self._ctx)
-        for r in ("motor_driver", "servo_power"):  # 개수가 계산에 따라 정해지는 역할
-            if r in sel:
-                sel[r]["qty"] = self._qty(r, blocks, res["derived"])
-        return sel
+        return build_selection(combo, blocks, self._ctx)
 
     def _cost(self, sel: dict[str, dict], domestic_only: bool, which: int | None = None) -> float:
         total = 0.0
@@ -243,6 +258,45 @@ class PartsEngine(Engine):
             "performance": min(pool, key=perf_key),
         }
 
+    # ------------------------------------------------------------------ E15 설계 초안 부품
+    def _apply_draft(self, sel: dict[str, Any], cands: dict[str, list], blocks: dict[str, dict],
+                     domestic_only: bool, locked: dict[str, str]) -> dict[str, dict[str, Any]]:
+        """초안이 고른 카탈로그 부품으로 후보를 좁혀 다시 탐색한다. 오류 없는 조합이면 sel["recommended"] 를 그것으로
+        바꾸고(저예산·고성능 안은 그대로), 아니면 일반 탐색 결과를 두고 이유를 남긴다. {역할: {catalog_id, kept, note}}"""
+        draft = next(iter(self.graph.by_type("DesignDraft")), None)
+        picks = {x["block_role"]: x for x in (draft or {}).get("parts", [])
+                 if x.get("catalog_id") and x["block_role"] in cands and x["block_role"] not in locked}
+        if not picks:
+            return {}
+        notes: dict[str, dict[str, Any]] = {}
+        narrowed = dict(cands)
+        for role, x in picks.items():
+            part = next((c for c in cands[role] if c["id"] == x["catalog_id"]), None)
+            if part is None:
+                notes[role] = {"catalog_id": x["catalog_id"], "kept": False,
+                               "note": f"초안과 다르게 고른 이유({role}): {x['catalog_id']} 이 조건(국내 재고·사양 태그)에 맞지 않음"}
+            else:
+                narrowed[role] = [part]
+        live = {r: x for r, x in picks.items() if r not in notes}
+        if not live:
+            return notes
+        trial = self.tool("select.draft", self._select, narrowed, blocks, domestic_only)
+        best = trial["recommended"]
+        errors = [i for i in best["issues"] if i["severity"] == "error"]
+        if trial["valid"] and not errors:
+            sel["recommended"] = best
+            for role, x in live.items():
+                notes[role] = {"catalog_id": x["catalog_id"], "kept": True,
+                               "note": f"초안 선택 유지({role}): {x['catalog_id']} — {x.get('why', '')}".rstrip(" —")}
+            return notes
+        why = "; ".join(f"{i['rule']} {i['message']}" for i in errors)[:300] or "오류 없는 조합이 없음"
+        for role, x in live.items():
+            mine = [i for i in errors if role in i["roles"]]
+            notes[role] = {"catalog_id": x["catalog_id"], "kept": False,
+                           "note": f"초안과 다르게 고른 이유({role}): {x['catalog_id']} — "
+                                   + ("; ".join(f"{i['rule']} {i['message']}" for i in mine)[:300] if mine else why)}
+        return notes
+
     # ------------------------------------------------------------------ 실행
     def execute(self, task: Task) -> RunResult:
         g = self.graph
@@ -270,6 +324,8 @@ class PartsEngine(Engine):
         self._ctx = self.tool("calc.sizing", self._sizing, req, blocks)
         cands, custom, missing = self.tool("catalog.search_many", self._candidates, blocks, domestic_only, locked)
         sel = self.tool("select", self._select, cands, blocks, domestic_only) if cands else None
+        # E15 설계 초안의 부품: 호환성 검사를 통과하면 권장안으로 유지, 아니면 이유를 남긴다 (사용자 고정이 우선)
+        draft_notes = self._apply_draft(sel, cands, blocks, domestic_only, locked) if sel else {}
 
         chosen_tier = "recommended"
         over_budget = False
@@ -278,6 +334,9 @@ class PartsEngine(Engine):
                 chosen_tier = "budget"
                 over_budget = self._cost(sel["budget"]["sel"], domestic_only, 0) > budget
         final = sel[chosen_tier] if sel else None
+        for role, n in draft_notes.items():   # 예산 때문에 저예산 안을 고르면 초안 유지가 아니다
+            if n["kept"] and final and final["sel"][role]["part"]["id"] != n["catalog_id"]:
+                n.update(kept=False, note=f"초안과 다르게 고른 이유({role}): 예산을 넘어 저예산 안을 고름")
 
         # (선택) AI 절충 설명 — 숫자는 만들지 않고, 결과 블록 ID 를 검증해서만 쓴다
         explain: dict[str, str] = {}
@@ -292,7 +351,9 @@ class PartsEngine(Engine):
                 else:
                     record_discard(g.ai_log, self.code, e, "추천 결과에 없는 블록의 설명")
 
-        p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사", ai=bool(explain))
+        p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사"
+                           + "".join("\n- " + n["note"] for n in draft_notes.values()),
+                           ai=bool(explain) or bool(draft_notes))
         p.calcs.extend(self._ctx["calcs"])
         if final:
             p.calcs.extend(final["calcs"])
@@ -302,6 +363,8 @@ class PartsEngine(Engine):
             role, bid = b["role"], b["id"]
             spec_node: dict[str, Any] = {"type": "PartSpec", "block": bid, "role": role,
                                          "domestic_only": domestic_only, "explanation": explain.get(bid)}
+            if role in draft_notes:
+                spec_node["designer"] = draft_notes[role]
             if role in custom:
                 spec_node.update(options=[], make="E6", unverified=False, reason=custom[role], verified="rule")
                 self._upsert(p, existing_spec.get(bid), spec_node)

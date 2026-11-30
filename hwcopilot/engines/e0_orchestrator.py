@@ -36,13 +36,14 @@ ENGINE_MODULES: dict[str, tuple[str, str]] = {
     "E11": ("e11_analysis", "본인"),
     "E12": ("e12_docs", "본인"),
     "E14": ("e14_safety", "본인"),
+    "E15": ("e15_designer", "Claude(완료)"),
 }
 
 # 사용 흐름 10단계 (설계서 '사용 흐름')
 STAGES: list[tuple[str, str, list[str]]] = [
     ("describe", "1. 설명 입력", ["E1"]),
     ("requirements", "2. 요구사항 확정", ["E1"]),
-    ("architecture", "3. 시스템 구성", ["E2"]),
+    ("architecture", "3. 시스템 구성", ["E15", "E2"]),   # E15 설계자 초안 → E2 가 검사·보완
     ("parts", "4. 부품 선정", ["E3", "E4"]),
     ("wiring", "5. 배선", ["E5"]),
     ("custom_parts", "6. 전용 부품 설계", ["E6", "E7"]),
@@ -52,6 +53,7 @@ STAGES: list[tuple[str, str, list[str]]] = [
     ("research", "10. 연구 (불확도·연구일지)", ["E11", "E12"]),
 ]
 ALWAYS_AFTER = ["E14"]  # 안전 엔진은 매 실행 끝에 돈다
+OPTIONAL_ENGINES = {"E15"}  # AI 가 없으면 건너뛰는 엔진 (건너뛰어도 단계는 완료로 본다)
 
 INTENTS = ("new_project", "answer", "change_requirement", "question", "report_issue")
 
@@ -282,6 +284,8 @@ class Orchestrator:
             last[r.engine] = r.status
         stages = []
         for sid, label, engines in STAGES:
+            # 선택 엔진(AI 가 켜졌을 때만 도는 E15)이 건너뛰었거나 안 돌았으면 단계 상태에서 뺀다 (영원히 "대기" 로 보이지 않게)
+            engines = [e for e in engines if not (e in OPTIONAL_ENGINES and last.get(e) in (None, "skipped"))]
             states = []
             for e in engines:
                 if e in self.missing:

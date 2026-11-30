@@ -91,7 +91,9 @@ class LLM:
         return (f"켜짐 (모델 {MODEL}" + (f", 게이트웨이 {via}" if via else "") + ")") if self.available() else self.reason
 
     def _create(self, **params: Any) -> Any:
-        """beta.messages.create. 게이트웨이가 fallbacks·beta 를 거부(400)하면 그것만 빼고 한 번 더 보낸다(400 은 과금 안 됨)."""
+        """beta.messages.create. 게이트웨이가 400 을 내면 fallbacks·beta 를 빼고 한 번 더 보낸다(400 은 과금 안 됨).
+        그 재시도가 성공할 때만 fallbacks 를 끈다 — 재시도도 400 이면 원인이 fallbacks 가 아니므로(예: tools 거부)
+        설정은 그대로 두고 오류를 올린다. 오류 문구는 게이트웨이마다 달라 보지 않는다."""
         import anthropic
         if self._server_fallback:
             try:
@@ -100,8 +102,10 @@ class LLM:
             except anthropic.BadRequestError as e:
                 if not os.environ.get("ANTHROPIC_BASE_URL"):
                     raise                          # Claude API 직접 연결이면 진짜 요청 오류
+                resp = self._client.beta.messages.create(**params)  # type: ignore[union-attr]  # 400 이면 그대로 올라감
                 self._server_fallback = False
                 self.fallback_note = f"게이트웨이가 서버 측 대체(fallbacks)를 받지 않음: {e.message}"[:300]
+                return resp
         return self._client.beta.messages.create(**params)  # type: ignore[union-attr]
 
     def json(self, *, system: str, prompt: str, schema: dict[str, Any], engine: str,
@@ -147,6 +151,11 @@ class LLM:
             return json.loads(text)
         except json.JSONDecodeError:
             return None
+
+    def run_tools(self, **kwargs: Any) -> dict[str, Any] | None:
+        """도구를 쓰며 생각한 뒤 구조화 출력 하나. 실패면 None. 본문은 llm_tools.run_tools."""
+        from .llm_tools import run_tools
+        return run_tools(self, **kwargs)
 
     def cite(self, *, pdf_bytes: bytes, prompt: str, engine: str,
              log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
