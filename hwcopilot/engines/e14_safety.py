@@ -29,6 +29,7 @@ from typing import Any
 
 from ..ai_discard import record_discard
 from ..services import safety
+from ..llm import reasoning_note
 from .base import Engine, RunResult, Task
 
 _AI_SYSTEM = ("너는 학생 하드웨어 프로젝트의 안전 검토 보조다. 주어진 설명과 부품 목록에서, 아직 찾지 못한 위험을 "
@@ -46,12 +47,13 @@ class SafetyEngine(Engine):
         g = self.graph
         findings = self.tool("safety.identify", safety.identify, g)
         checks = self.tool("safety.checks", safety.structural_checks, g, findings)
+        self._ai_note = ""
         ai_found = self._ai_assist(findings) if self.llm.available() else []
         findings = findings + ai_found
 
         existing = {n["key"]: n for n in g.by_type("Issue")
                     if n.get("owner") == "E14" and str(n.get("key", "")).startswith(safety.KEY_PREFIX)}
-        p = self.new_patch("안전 위험 분류와 확인 절차 (위험 규칙표)", ai=bool(ai_found))
+        p = self.new_patch("안전 위험 분류와 확인 절차 (위험 규칙표)" + self._ai_note, ai=bool(ai_found))
         seen: set[str] = set()
         crs: list[tuple[str, list[str], str]] = []
         tab = safety.table()
@@ -150,14 +152,16 @@ class SafetyEngine(Engine):
             return []
         brief = " ".join(b.get("text", "") for b in g.by_type("Brief"))
         parts = [{"id": n["id"], "name": n.get("name"), "role": n.get("role")} for n in g.by_type("PartInstance")]
-        schema = {"type": "object", "additionalProperties": False, "required": ["hazards"],
-                  "properties": {"hazards": {"type": "array", "items": {
+        # reasoning 이 맨 앞 (600자, Decision 근거로만 저장). 위험 판정은 여전히 규칙표 이름 안에서만
+        schema = {"type": "object", "additionalProperties": False, "required": ["reasoning", "hazards"],
+                  "properties": {"reasoning": {"type": "string"}, "hazards": {"type": "array", "items": {
                       "type": "object", "additionalProperties": False, "required": ["hazard", "reason"],
                       "properties": {"hazard": {"type": "string", "enum": choices}, "reason": {"type": "string"}}}}}}
         prompt = json.dumps({"설명": brief, "부품": parts,
                              "고를 수 있는 위험": {h: tab["hazards"][h]["title"] for h in choices}}, ensure_ascii=False)
         ai = self.tool("llm.hazards", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=schema,
                        engine=self.code, log=g.ai_log)
+        self._ai_note = reasoning_note(ai)
         out = []
         for x in (ai or {}).get("hazards", []):
             hid = x.get("hazard")

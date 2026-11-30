@@ -263,6 +263,17 @@ def _append(log: list[dict[str, Any]] | None, entry: dict[str, Any]) -> None:
         log.append(entry)
 
 
+REASONING_MAX = 600
+
+
+def reasoning_note(ai: Any) -> str:
+    """판단 호출의 reasoning 칸 → Decision 근거에 붙일 꼬리 (" | AI 근거: …"). 없거나 비면 "".
+    reasoning 은 ai_log(응답 원문)와 Decision 근거에만 남기고 화면 본문에는 싣지 않는다."""
+    r = ai.get("reasoning") if isinstance(ai, dict) else None
+    r = " ".join(str(r).split())[:REASONING_MAX] if r else ""
+    return f" | AI 근거: {r}" if r else ""
+
+
 def _timed(entry: dict[str, Any], t0: float) -> dict[str, Any]:
     """요청에 걸린 시간 (오류여도 남긴다)."""
     entry["duration_ms"] = int((time.monotonic() - t0) * 1000)

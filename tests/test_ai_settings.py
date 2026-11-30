@@ -158,3 +158,81 @@ def test_call_sites_pick_their_purpose(settings_file):
     assert llm_mod.settings_for("E6", "cad_params")["effort"] == "low"
     assert llm_mod.settings_for("E6", "cad_code")["effort"] == "high"
     assert llm_mod.settings_for("E6", "cad_fix")["effort"] == "medium"
+
+
+# ------------------------------------------------------------------ 3-D reasoning 칸 → Decision 근거에만
+from hwcopilot.engines.e0_orchestrator import Orchestrator  # noqa: E402
+from hwcopilot.graph.store import ProjectGraph  # noqa: E402
+from hwcopilot.site.adapter import to_design  # noqa: E402
+
+REASON = "설명의 '카메라로 촬영' 은 목록에 없는 기능이라 camera 블록이 필요하다고 판단했다"
+
+
+class OneEngineLLM:
+    """정한 엔진에만 답을 주는 가짜 AI (API 호출 없음)."""
+
+    def __init__(self, engine, reply):
+        self.engine, self.reply = engine, reply
+
+    def available(self):
+        return True
+
+    def json(self, *, log=None, **kw):
+        if kw.get("engine") != self.engine:
+            return None
+        if log is not None:
+            log.append({"engine": self.engine, "prompt": kw.get("prompt"), "schema": kw.get("schema")})
+        return self.reply
+
+
+def _run(llm):
+    g = ProjectGraph("t")
+    Orchestrator(g, llm).start("카메라로 촬영하는 장애물 피하는 로봇카, 예산 15만원", {"today": "2026-11-30"})
+    return g
+
+
+def _ai_note_decisions(g):
+    return [d for d in g.by_type("Decision") if "AI 근거:" in str(d.get("why"))]
+
+
+def test_e2_reasoning_goes_to_decision_only():
+    reply = {"reasoning": REASON + " " * 3 + "x" * 900,
+             "blocks": [{"role": "camera_module", "name": "카메라", "why": "촬영"}]}
+    llm = OneEngineLLM("E2", reply)
+    g = _run(llm)
+    assert any(b["role"] == "camera_module" for b in g.by_type("FunctionBlock"))
+    ds = [d for d in _ai_note_decisions(g) if d.get("by") == "E2"]
+    assert ds and REASON in ds[0]["why"]
+    assert len(ds[0]["why"].split("AI 근거: ", 1)[1]) <= 600          # 600자로 자른다
+    # 판단 근거는 화면 본문(화면용 JSON)과 블록 노드에는 싣지 않는다
+    assert REASON not in str(to_design(g, "p1", "카메라 로봇카"))
+    assert not any(REASON in str(b) for b in g.by_type("FunctionBlock"))
+    # 스키마 맨 앞 칸이 reasoning (먼저 생각하고 답하게)
+    sent = next(e["schema"] for e in g.ai_log if e.get("engine") == "E2" and e.get("schema"))
+    assert list(sent["properties"])[0] == "reasoning" and "reasoning" in sent["required"]
+
+
+def test_e2_reply_without_reasoning_still_works():
+    g = _run(OneEngineLLM("E2", {"blocks": [{"role": "camera_module", "name": "카메라", "why": "촬영"}]}))
+    assert any(b["role"] == "camera_module" for b in g.by_type("FunctionBlock"))
+    assert not [d for d in _ai_note_decisions(g) if d.get("by") == "E2"]
+
+
+def test_e14_reasoning_goes_to_decision():
+    class E14LLM(OneEngineLLM):
+        def json(self, *, log=None, **kw):
+            if kw.get("engine") != "E14":
+                return None
+            enum = kw["schema"]["properties"]["hazards"]["items"]["properties"]["hazard"]["enum"]
+            assert list(kw["schema"]["properties"])[0] == "reasoning"
+            return {"reasoning": "실외 주행이라 넘어짐 위험을 더 본다", "hazards": [{"hazard": enum[0], "reason": "시험"}]}
+
+    g = _run(E14LLM("E14", None))
+    ds = [d for d in _ai_note_decisions(g) if d.get("by") == "E14"]
+    assert ds and "넘어짐 위험" in ds[0]["why"]
+
+
+def test_reasoning_note_handles_missing_and_blank():
+    from hwcopilot.llm import reasoning_note
+    assert reasoning_note(None) == "" and reasoning_note({"reasoning": "  "}) == ""
+    assert reasoning_note({"reasoning": "a\n b"}) == " | AI 근거: a b"

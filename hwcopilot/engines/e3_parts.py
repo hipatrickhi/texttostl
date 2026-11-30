@@ -23,6 +23,7 @@ from typing import Any
 
 from ..ai_discard import record_discard
 from ..services import catalog, compat, sizing
+from ..llm import reasoning_note
 from .base import Engine, RunResult, Task
 
 # 서로 전기적으로 얽혀 있어 함께 골라야 하는 역할 (조합 탐색)
@@ -47,15 +48,16 @@ TIER_WHY = {
     "performance": "조건을 모두 만족하는 조합 중 여유(최소 마진)가 가장 큰 조합",
 }
 
-_AI_SCHEMA = {
+_AI_SCHEMA = {   # reasoning 이 맨 앞 (600자, Decision 근거로만 저장 — 화면 설명문은 explanations)
     "type": "object",
-    "properties": {"explanations": {"type": "array", "items": {
+    "properties": {"reasoning": {"type": "string"}, "explanations": {"type": "array", "items": {
         "type": "object", "properties": {"block": {"type": "string"}, "text": {"type": "string"}},
         "required": ["block", "text"], "additionalProperties": False}}},
-    "required": ["explanations"], "additionalProperties": False,
+    "required": ["reasoning", "explanations"], "additionalProperties": False,
 }
 _AI_SYSTEM = ("너는 고등학생에게 부품 선택의 절충을 설명하는 조교다. 주어진 3안(권장·저예산·고성능)과 계산 결과만 "
-              "근거로, 블록마다 두 문장 이내로 설명한다. 새 숫자나 새 부품을 만들지 않는다.")
+              "근거로, 블록마다 두 문장 이내로 설명한다. 새 숫자나 새 부품을 만들지 않는다. "
+              "reasoning 에는 먼저 3안의 절충을 어떻게 판단했는지 600자 이내로 쓴다.")
 
 
 # 카탈로그 밖 부품 제안 (지시 1-D). 핀 function 어휘는 services/wiring.py pins_for 와 같다. SPI 는 아직 배선 미지원.
@@ -382,18 +384,20 @@ class PartsEngine(Engine):
 
         # (선택) AI 절충 설명 — 숫자는 만들지 않고, 결과 블록 ID 를 검증해서만 쓴다
         explain: dict[str, str] = {}
+        ai_note = ""
         if sel and self.llm.available():
             summary = {b["id"]: {t: sel[t]["sel"][b["role"]]["part"]["name"] for t in TIER_WHY}
                        for b in fblocks if b["role"] in cands}
             ai = self.tool("llm.explain", self.llm.json, system=_AI_SYSTEM, prompt=str(summary), schema=_AI_SCHEMA,
                            engine=self.code, log=g.ai_log)
+            ai_note = reasoning_note(ai)
             for e in (ai or {}).get("explanations", []):
                 if e["block"] in summary:
                     explain[e["block"]] = e["text"]
                 else:
                     record_discard(g.ai_log, self.code, e, "추천 결과에 없는 블록의 설명")
 
-        p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사"
+        p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사" + ai_note
                            + "".join("\n- " + n["note"] for n in draft_notes.values()),
                            ai=bool(explain) or bool(draft_notes))
         for n in g.by_type("PartInstance") + g.by_type("PartSpec"):
