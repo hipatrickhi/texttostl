@@ -329,7 +329,8 @@ class Orchestrator:
             o = p.get("offer") or {}
             pr = o.get("price_krw", [0, 0])
             rows.append({"id": p["id"], "name": p["name"], "qty": p["qty"], "price_krw": [pr[0] * p["qty"], pr[1] * p["qty"]],
-                         "domestic": o.get("domestic"), "lead_days": o.get("lead_days"), "verified": p.get("verified")})
+                         "domestic": o.get("domestic"), "lead_days": o.get("lead_days"), "verified": p.get("verified"),
+                         "origin": p.get("origin")})
             lo += pr[0] * p["qty"]
             hi += pr[1] * p["qty"]
             affiliate |= bool(o.get("affiliate"))

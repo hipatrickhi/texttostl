@@ -41,7 +41,9 @@ GRADE = {"error": "major", "warning": "minor"}
 
 # ------------------------------------------------------------------ 데이터
 @lru_cache(maxsize=None)
-def board(catalog_id: str) -> dict[str, Any] | None:
+def board(catalog_id: str | None) -> dict[str, Any] | None:
+    if not catalog_id:          # AI 제안 부품은 카탈로그 ID 가 없다
+        return None
     f = DATA / "boards" / f"{catalog_id.split('/')[-1]}.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
@@ -53,6 +55,50 @@ def _part_pins() -> dict[str, Any]:
 
 def part_pins(catalog_id: str) -> dict[str, Any] | None:
     return _part_pins().get(catalog_id)
+
+
+# AI 제안 부품 핀 function (e3_parts.PIN_FUNCTIONS) → part_pins 형식. 방향은 부품 기준 (digital_out = 부품이 내보냄
+# → 보드는 입력 din). SPI 는 part_pins 에 버스 형식이 없어 아직 미지원.
+AI_POWER = {"vcc": "logic", "vin": "logic", "v_motor": "motor", "v_servo": "servo", "gnd": "gnd"}
+AI_SIGNAL = {"digital_out": "din", "digital_in": "dout", "digital_io": "dio", "interrupt": "int", "pwm": "pwm",
+             "analog_out": "ain"}
+AI_NOTE = "실물의 인쇄 표기를 확인하세요"
+_SPI_NAMES = ("MOSI", "MISO", "SCK", "SCLK", "CS", "SS", "SDO", "SDI", "NCS")
+
+
+def pins_for(inst: dict[str, Any]) -> dict[str, Any] | None:
+    """부품 인스턴스의 핀 정보 (part_pins 형식). 카탈로그 부품은 part_pins.json, AI 제안 부품은 AI 가 준 pins 를
+    바꿔 쓴다 (핀이 없으면 None). 못 바꾼 핀은 "unmapped": [{"pin", "why"}] 에 남긴다 (배선 계획이 경고로)."""
+    if inst.get("catalog_id"):
+        return part_pins(inst["catalog_id"])
+    pins = [p for p in inst.get("pins") or [] if isinstance(p, dict) and p.get("name")]
+    if inst.get("origin") != "ai_proposed" or not pins:
+        return None
+    out: dict[str, Any] = {"power": [], "signals": [], "bus": {}, "unmapped": [], "ai": True}
+    by_fn: dict[str, str] = {}
+    for p in pins:
+        name, fn = str(p["name"]), p.get("function")
+        if fn in AI_POWER:
+            out["power"].append({"pin": name, "rail": AI_POWER[fn]})
+        elif fn in AI_SIGNAL:
+            out["signals"].append({"pin": name, "need": AI_SIGNAL[fn]})
+        elif fn in ("sda", "scl", "uart_tx", "uart_rx"):
+            by_fn.setdefault(fn, name)
+        else:
+            spi = name.upper().lstrip("/").strip() in _SPI_NAMES or "spi" in str(fn).lower()
+            out["unmapped"].append({"pin": name, "why": "SPI 미지원" if spi else f"모르는 기능 ({fn})"})
+    if "sda" in by_fn and "scl" in by_fn:
+        out["bus"]["i2c"] = [by_fn["sda"], by_fn["scl"]]
+    elif "sda" in by_fn or "scl" in by_fn:
+        out["unmapped"] += [{"pin": by_fn[f], "why": "I2C 는 SDA·SCL 이 함께 있어야 함"} for f in ("sda", "scl") if f in by_fn]
+    if "uart_tx" in by_fn and "uart_rx" in by_fn:
+        lv = next((s.get("value") for s in inst.get("key_specs") or []
+                   if isinstance(s, dict) and s.get("key") in ("logic_v", "io_v") and isinstance(s.get("value"), (int, float))), None)
+        out["bus"]["uart"] = {"tx": by_fn["uart_tx"], "rx": by_fn["uart_rx"], "level": lv or 3.3}
+    elif "uart_tx" in by_fn or "uart_rx" in by_fn:
+        out["unmapped"] += [{"pin": by_fn[f], "why": "UART 는 TX·RX 가 함께 있어야 함"} for f in ("uart_tx", "uart_rx")
+                            if f in by_fn]
+    return out
 
 
 def gauge_for(i_a: float) -> int:
@@ -261,7 +307,10 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
 
     def load(rail: str, part: dict[str, Any], i_a: float, i_peak: float | None = None) -> None:
         if rail in rails:
-            rails[rail]["loads"].append({"part": part["id"], "i_a": round(i_a, 4), "i_peak_a": round(i_peak or i_a, 4)})
+            entry = {"part": part["id"], "i_a": round(i_a, 4), "i_peak_a": round(i_peak or i_a, 4)}
+            if part.get("origin") == "ai_proposed":
+                entry["estimate"] = True           # AI 제안 부품의 전류는 추정 → 레일도 추정으로 표시 (E5)
+            rails[rail]["loads"].append(entry)
 
     load("5V", ctrl, _specs(ctrl).get("i_typ_a", 0.05))
 
@@ -269,6 +318,7 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
     demands: list[dict[str, Any]] = []
     meta: dict[str, dict[str, Any]] = {}     # 핀 참조 -> {need, level, part, adapter}
     i2c_devs: list[str] = []
+    i2c_names: dict[str, list[str]] = {}     # 부품 핀 참조 -> [SDA 핀 이름, SCL 핀 이름]
     spi_devs: list[str] = []
     uart_devs: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
     motors = by_role.get("drive_motor", [])
@@ -279,7 +329,16 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
     for inst in insts:
         if inst["role"] in ("controller", "power_source", "power_protection", "power_regulation", "servo_power"):
             continue
-        pp = part_pins(inst["catalog_id"])
+        pp = pins_for(inst)
+        if pp is None and inst.get("origin") == "ai_proposed":
+            # AI 제안 부품에 핀 정보가 없으면 배선 전체를 막지 않고 이 부품만 빼고 알린다
+            issue("E5-AI-NO-PINS", "warning", [inst["id"]],
+                  f"{inst['name']}: AI 제안 부품이라 핀 정보가 없어 배선에서 뺐습니다. 실물 핀 표기를 보고 직접 연결하세요.")
+            continue
+        if pp and pp.get("unmapped"):
+            issue("E5-AI-PIN-UNKNOWN", "warning", [inst["id"]],
+                  f"{inst['name']}: 배선에 넣지 못한 핀 — " +
+                  ", ".join(f"{u['pin']} ({u['why']})" for u in pp["unmapped"]) + ". 직접 연결하세요.")
         if pp is None:
             issue("E5-NO-PINS", "error", [inst["id"]], f"{inst['name']} 의 핀 정보가 없습니다 (data/wiring/part_pins.json).")
             continue
@@ -305,7 +364,8 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
                         issue("E5-NO-RAIL", "error", [inst["id"]], f"{inst['name']} 공급 전압에 맞는 레일이 없습니다.")
                         continue
                     add(rail, member)
-                    load(rail, inst, s.get("i_a", s.get("i_typ_a", 0.02)))
+                    i_ai = compat.sizing.ai_current_a(inst) if inst.get("origin") == "ai_proposed" else None
+                    load(rail, inst, i_ai if i_ai is not None else s.get("i_a", s.get("i_typ_a", 0.02)))
             for sig in pp.get("signals", []):
                 key = f"{ref}.{sig['pin']}"
                 level = sig.get("level")
@@ -326,6 +386,8 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
             bus = pp.get("bus", {})
             if "i2c" in bus:
                 i2c_devs.append(ref)
+                if isinstance(bus["i2c"], list) and len(bus["i2c"]) == 2:
+                    i2c_names[ref] = bus["i2c"]
             if "spi" in bus:
                 spi_devs.append(ref)
             if "uart" in bus:
@@ -402,7 +464,8 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
                 net(name, "signal", None, "i2c", COLORS[f"i2c_{line.lower()}"], mcu_pin=pin, mcu_fn=f"i2c_{line.lower()}")
                 add(name, mcu(pin))
                 for ref in i2c_devs:
-                    add(name, f"{ref}.{line}")
+                    pin_name = (i2c_names.get(ref) or ["SDA", "SCL"])[0 if line == "SDA" else 1]
+                    add(name, f"{ref}.{pin_name}")
     if spi_devs:
         b = brd["spi"][0]
         reserved |= {b["sck"], b["mosi"], b["miso"]}
@@ -490,6 +553,12 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
     if "VBAT" in rails:
         rails["VBAT"]["i_load"] = round(sum(l["i_a"] for l in rails["VBAT"]["loads"]), 4)
 
+    # AI 제안 부품의 핀이 들어간 넷: 핀 표기가 추정이므로 실물 확인을 붙인다
+    ai_ids = {i["id"] for i in insts if i.get("origin") == "ai_proposed"}
+    for n in nets.values():
+        if any(base_id(m) in ai_ids for m in n["members"]):
+            n["note"], n["estimate"] = AI_NOTE, True
+
     # ---------- 전선 굵기·길이
     for name, n in nets.items():
         rail = rails.get(n.get("rail") or "")
@@ -530,6 +599,9 @@ def erc(graph) -> list[dict[str, Any]]:
     if not nets and not rails:
         return []
     insts = {p["id"]: p for p in graph.by_type("PartInstance")}
+    # 아직 한 번도 배선되지 않은 AI 제안 부품 (E3 가 방금 추가 → E5 재배선 대기) 도 연결 판정을 보류한다
+    wired = {base_id(m) for n in all_nets for m in n["members"]}
+    pending |= {pid for pid, p in insts.items() if p.get("origin") == "ai_proposed" and pid not in wired}
     # 레벨 어댑터만 센다 (같은 핀 쌍의 풀업 저항은 레벨을 바꾸지 않음)
     level_adp: dict[tuple[str, str], set[str]] = {}
     for b in graph.by_type("Binding"):
@@ -632,6 +704,11 @@ def erc(graph) -> list[dict[str, Any]]:
                 pid = base_id(m)
                 if pid == (ctrl or {}).get("id"):
                     continue
+                if insts[pid].get("origin") == "ai_proposed":   # 주소를 모르는 AI 제안 부품은 따로 확인 요청
+                    bad("ERC-I2C-ADDR-UNKNOWN", "warning", [pid],
+                        f"{insts[pid].get('name', pid)}: AI 제안 부품이라 I2C 주소를 모릅니다. 데이터시트에서 주소가 "
+                        "다른 장치와 겹치지 않는지 확인하세요.")
+                    continue
                 s = _specs(insts[pid])
                 devs.append((pid, list(s.get("i2c_addr", [])), bool(s.get("i2c_addr_programmable"))))
             if devs and not compat._assign_i2c(devs):
@@ -645,7 +722,7 @@ def erc(graph) -> list[dict[str, Any]]:
     for p in insts.values():
         if p.get("status") == "stale" or connected is None or p["id"] in pending:
             continue
-        pp = part_pins(p.get("catalog_id", "")) or {}
+        pp = pins_for(p) or {}
         for ref in refs(p):
             for sig in pp.get("signals", []):
                 if f"{ref}.{sig['pin']}" not in connected:

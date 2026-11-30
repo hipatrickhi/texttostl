@@ -70,6 +70,7 @@ class ManufacturingEngine(Engine):
     @staticmethod
     def _buy_plan(p: dict[str, Any]) -> dict[str, Any]:
         o = p.get("offer") or {}
+        ai = p.get("origin") == "ai_proposed"
         price = o.get("price_krw")
         qty = int(p.get("qty", 1))
         cost = {"min": price[0] * qty, "max": price[1] * qty, "currency": "KRW", "basis": "판매처 가격 범위 (견적 아님)"} \
@@ -77,8 +78,9 @@ class ManufacturingEngine(Engine):
         return {"part": p["id"], "process": "buy", "where": "vendor", "material": None, "qty": qty, "settings": {},
                 "checks": [], "exports": [], "missing": [], "limits": None, "cost_est": cost,
                 "lead_days": o.get("lead_days"), "domestic": o.get("domestic"), "seller": o.get("seller"),
-                "url": o.get("url"), "rule": "RT-00", "why": "카탈로그 구매 부품", "notes": [], "vendor_guide": None,
-                "verified": "rule"}
+                "url": o.get("url"), "rule": "RT-00",
+                "why": "AI 제안 · 판매처 미정 (검색어로 직접 찾기)" if ai else "카탈로그 구매 부품",
+                "notes": [], "vendor_guide": None, "verified": "ai_estimate" if ai else "rule"}
 
     # ---------------------------------------------------------------- 전용 부품
     def _custom_plan(self, c: dict[str, Any], old: dict[str, Any] | None, profile: dict[str, Any],

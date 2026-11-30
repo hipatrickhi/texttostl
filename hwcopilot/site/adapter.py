@@ -25,7 +25,7 @@ CAD_FORMATS = ("stl", "step", "3mf")
 
 def category(role: str) -> str:
     role = role or ""
-    if role.startswith("sensor"):
+    if role.startswith("sensor") or role.endswith("_sensor"):
         return "센서"
     if role in ("controller", "motor_driver", "esc"):
         return "제어"
@@ -113,6 +113,16 @@ def _first_sentence(text: str, limit: int = 48) -> str:
     return s if len(s) <= limit else s[: limit - 1] + "…"
 
 
+def _key_specs(n: dict[str, Any], limit: int = 4) -> str:
+    """AI 제안 부품의 핵심 수치 요약 ('i_typ 20 mA · dpi 26000')."""
+    out = []
+    for s in (n.get("key_specs") or [])[:limit]:
+        if isinstance(s, dict) and s.get("key") and s.get("value") is not None:
+            out.append(f"{s['key']} {s['value']:g}" if isinstance(s["value"], (int, float)) else f"{s['key']} {s['value']}")
+            out[-1] += f" {s['unit']}" if s.get("unit") else ""
+    return " · ".join(out)
+
+
 def _parts(g: ProjectGraph, pid: str) -> tuple[list[dict[str, Any]], dict[str, str]]:
     parts: list[dict[str, Any]] = []
     colors: dict[str, str] = {}
@@ -128,10 +138,28 @@ def _parts(g: ProjectGraph, pid: str) -> tuple[list[dict[str, Any]], dict[str, s
         part = {"id": n["id"], "name": n.get("name") or n["id"], "quantity": int(n.get("qty") or 1),
                 "category": cat, "spec": spec, "query": maker_mpn or n.get("name") or "",
                 "role": n.get("role", ""), "kind": kind(n.get("role", ""))}
+        if n.get("origin") == "ai_proposed":
+            # 카탈로그 밖 AI 제안 부품: 수치는 추정 — 검색어로 직접 찾아 확인하게 한다
+            part.update(spec=" · ".join(x for x in ("AI 제안 · 미검증", maker_mpn, _key_specs(n)) if x),
+                        query=n.get("search_query") or maker_mpn or n.get("name") or "", aiProposed=True)
+            if n.get("why"):
+                part["why"] = n["why"]
         if sources:
             part["sources"] = sources
         parts.append(part)
         colors[n["id"]] = COLOR[cat]
+    # 카탈로그에 없고 AI 제안도 없어 엔진이 고르지 못한 블록. 빼면 설계가 엉뚱해 보이므로 '직접 고를 부품'으로 싣는다.
+    chosen = {n.get("block") for n in _nodes(g, "PartInstance")}
+    for s in _nodes(g, "PartSpec"):
+        b = g.nodes.get(s.get("block") or "") or {}
+        if not b or b["id"] in chosen or not s.get("unverified"):
+            continue
+        cat = category(b.get("role", ""))
+        parts.append({"id": b["id"], "name": b.get("name") or b["id"], "quantity": 1, "category": cat,
+                      "spec": "부품 카탈로그에 아직 없어요 · 직접 골라 주세요" + (f" — {b['why']}" if b.get("why") else ""),
+                      "query": b.get("name") or "", "role": b.get("role", ""), "kind": kind(b.get("role", "")),
+                      "unlisted": True})
+        colors[b["id"]] = COLOR[cat]
     for c in _nodes(g, "CustomPart"):
         geo = c.get("geometry") or {}
         dims = geo.get("bbox_mm")

@@ -345,7 +345,7 @@ class AssemblyEngine(Engine):
 
     def _test_for(self, p: dict[str, Any], role: str | None) -> dict[str, Any]:
         T = steps.templates()
-        kinds = [i.get("kind") for i in p.get("interfaces", [])]
+        kinds = [i.get("kind") if isinstance(i, dict) else str(i) for i in p.get("interfaces") or []]
         kind = next((k for k in TEST_KINDS if k in kinds), "GPIO")
         base = dict(T["tests"][kind])
         rt = T["role_tests"].get(role or "")
@@ -362,8 +362,8 @@ class AssemblyEngine(Engine):
     @staticmethod
     def _i2c_addr(p: dict[str, Any]) -> str | None:
         cands: list[Any] = []
-        for itf in p.get("interfaces", []):
-            if itf.get("kind") == "I2C":
+        for itf in p.get("interfaces") or []:
+            if isinstance(itf, dict) and itf.get("kind") == "I2C":
                 cands += [itf.get("address"), (itf.get("params") or {}).get("address"), itf.get("addresses")]
         specs = (p.get("snapshot") or {}).get("specs") or {}
         cands += [specs.get("i2c_addr"), specs.get("i2c_address")]

@@ -175,8 +175,10 @@ class CadEngine(Engine):
         if not carrier:
             ctx["skip_reason"] = "이 분야는 바탕 부품을 구매합니다 (전용 판 없음)."
             return []
+        # 볼 캐스터는 차체가 아님. 외형이 없는 부품(AI 제안 · 미검증 차체)은 E7 이 바탕으로 쓰지 않으므로 여기서도 바탕이 아님
         bought = next((p for pid, p in parts.items() if carrier.get("role") and role_of[pid] == carrier["role"]
-                       and not layout.features(p.get("mech") or {}, "ball")), None)  # 볼 캐스터는 차체가 아님
+                       and (p.get("mech") or {}).get("envelope_mm")
+                       and not layout.features(p.get("mech") or {}, "ball")), None)
         if bought:
             ctx["skip_reason"] = (f"바탕 부품을 구매 부품({bought.get('name', bought['id'])})으로 쓰므로 전용 판을 만들지 "
                                   f"않습니다 (원칙 9). 부품 배치는 E7 이 그 위에 잡습니다.")
