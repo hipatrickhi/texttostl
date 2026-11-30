@@ -335,10 +335,32 @@ class PartsEngine(Engine):
         n_parts = 0
         n_ai = 0
         ai_props = self._propose(missing, blocks, existing_inst)
+        ai_spec_to: list[str] = []
+        if final:   # AI 제안 부품을 전원 예산에 넣어 다시 검사 (추정). 없으면 지금과 같다
+            ai_parts = [{**(v or existing_inst.get(bid) or {}),
+                         "ref": (existing_inst.get(bid) or {}).get("id") or f"$p_{bid}"}
+                        for bid, v in ai_props.items()]
+            ai_parts += [{**x, "ref": x["id"]} for x in existing_inst.values()
+                         if x.get("origin") == "ai_proposed" and x.get("block") not in ai_props
+                         and (x.get("status") == "locked" or "catalog_id" in x.get("locked_fields", []))]
+            again = compat.ai_checks(final["sel"], ai_parts, self._ctx)
+            if again is not None:
+                had = {(i["rule"], i["message"]) for i in final["issues"] if i["severity"] == "error"}
+                final = {**final, **again}
+                if any(i["severity"] == "error" and (i["rule"], i["message"]) not in had for i in final["issues"]):
+                    sel = {**sel, "valid": False}       # 추정 부하를 더하니 생긴 오류 → 사람 검토
+                power_bids = [blocks[r]["id"] for r in compat.POWER_ROLES if r in blocks]
+                ai_spec_to = [(existing_spec.get(b) or {}).get("id") or f"$s_{b}" for b in power_bids]
+                for c in final["calcs"]:
+                    if c["fn"] == "calc.ai_extra_load":
+                        c["to"] = ai_spec_to
+                p.calcs.extend(c for c in final["calcs"] if c["fn"] == "calc.ai_extra_load")
         for b in fblocks:
             role, bid = b["role"], b["id"]
             spec_node: dict[str, Any] = {"type": "PartSpec", "block": bid, "role": role,
                                          "domestic_only": domestic_only, "explanation": explain.get(bid)}
+            if bid not in existing_spec and f"$s_{bid}" in ai_spec_to:
+                spec_node["id"] = f"$s_{bid}"      # AI 추정 전원 예산 계산(calc.ai_extra_load)의 to
             if role in custom:
                 spec_node.update(options=[], make="E6", unverified=False, reason=custom[role], verified="rule")
                 self._upsert(p, existing_spec.get(bid), spec_node)
@@ -354,6 +376,7 @@ class PartsEngine(Engine):
             ai_part = ai_props.get(bid) if (role in missing or not final) else None
             if ai_part is not None:      # 카탈로그 밖 부품을 AI 제안 · 미검증으로 살린다 (1-D)
                 spec_node.update(options=[], unverified=True, ai_proposed=True, reason=missing.get(role, "후보 없음"),
+                                 compat=[i for i in final["issues"] if role in i["roles"]] if final else [],
                                  verified="unverified")
                 self._upsert(p, existing_spec.get(bid), spec_node)
                 if ai_part:              # 빈 dict = 이미 있는 AI 제안을 그대로 둔다 (다시 묻지 않음)

@@ -37,6 +37,50 @@ def _issue(rule: str, severity: str, roles: list[str], message: str) -> dict[str
     return {"rule": rule, "severity": severity, "roles": roles, "message": message}
 
 
+POWER_ROLES = ("power_source", "power_regulation", "power_protection", "servo_power", "esc")
+
+
+def ai_checks(sel: dict[str, dict[str, Any]], ai_parts: list[dict[str, Any]], ctx: dict[str, Any]) -> dict[str, Any] | None:
+    """AI 제안 부품(카탈로그 밖)을 전원 예산에 넣어 다시 검사한다. AI 부품이 없으면 None.
+    - 전류(key_specs)를 아는 부품은 로직 레일에 더한다 → 결과는 추정 (E3 가 calc 의 from 에 AI 부품을 적어 G-010 이 표시).
+    - 전류를 모르면 CMP-AI-CURRENT 경고 (예산에서 빠졌음을 알림). 추정값으로 안전 판정을 통과시키지 않는다:
+      더하기만 하므로 여유가 줄 수는 있어도 늘지 않는다.
+    - AI 부품이 전원 역할이면 CMP-AI-POWER 경고, 여유(margins)는 계산하지 않는다 (검증 안 된 전원으로 여유를 말하지 않음)."""
+    if not ai_parts:
+        return None
+    issues: list[dict[str, Any]] = []
+    i_list: list[float] = []
+    used: list[str] = []
+    power = False
+    for p in ai_parts:
+        role, name = p.get("role") or "", p.get("name") or p.get("id") or "?"
+        if role in POWER_ROLES:
+            power = True
+            issues.append(_issue("CMP-AI-POWER", "warning", [role],
+                                 f"{name}: 전원 부품이 AI 제안 · 미검증입니다. 전압·전류 한계를 데이터시트로 확인하기 전에는 "
+                                 "전원 여유를 계산하지 않습니다."))
+            continue
+        i = sizing.ai_current_a(p)
+        if i is None:
+            issues.append(_issue("CMP-AI-CURRENT", "warning", [role],
+                                 f"{name}: 동작 전류를 몰라 전원 예산에서 빠졌습니다. 데이터시트의 전류를 확인하세요."))
+            continue
+        i_list.append(i * int(p.get("qty") or 1))
+        used.append(p.get("ref") or p.get("id") or "")
+    ctrl = (sel.get("controller") or {}).get("part", {}).get("specs") or {}
+    extra = sizing.ai_extra_load(i_list, ctrl.get("logic_v", LOGIC_RAIL_V)) if i_list else None
+    res = evaluate(sel, ctx, extra["value"] if extra else 0.0)
+    res["issues"] = res["issues"] + issues
+    if extra:
+        res["calcs"] = res["calcs"] + [{"fn": "calc.ai_extra_load", "inputs": extra["inputs"], "output": extra["value"],
+                                        "from": [u for u in used if u]}]
+        res["derived"]["ai_logic_a"] = extra["value"]
+        res["derived"]["estimate"] = True
+    if power:
+        res["margins"] = {}
+    return res
+
+
 def _assign_i2c(devs: list[tuple[str, list[int], bool]]) -> bool:
     """I2C 주소 배정이 가능한지 (백트래킹). programmable 이면 아무 빈 주소나 가능."""
     fixed = [d for d in devs if not d[2]]
@@ -57,8 +101,9 @@ def _assign_i2c(devs: list[tuple[str, list[int], bool]]) -> bool:
     return go(0)
 
 
-def evaluate(sel: dict[str, dict[str, Any]], ctx: dict[str, Any]) -> dict[str, Any]:
-    """sel: role -> {"part": 카탈로그 항목, "qty": n}. ctx: 사이징 결과와 요구사항."""
+def evaluate(sel: dict[str, dict[str, Any]], ctx: dict[str, Any], extra_logic_a: float = 0.0) -> dict[str, Any]:
+    """sel: role -> {"part": 카탈로그 항목, "qty": n}. ctx: 사이징 결과와 요구사항.
+    extra_logic_a: 카탈로그 밖 AI 제안 부품의 로직 레일 전류 (추정, ai_checks 가 넘긴다)."""
     issues: list[dict[str, Any]] = []
     margins: dict[str, float] = {}
     derived: dict[str, Any] = {}
@@ -132,6 +177,7 @@ def evaluate(sel: dict[str, dict[str, Any]], ctx: dict[str, Any]) -> dict[str, A
                                  "인식용 보드가 5 V 레일로 동작하지 않습니다. 별도 전원 어댑터가 필요합니다."))
             continue
         logic_i += _q(sel, role) * s.get("i_typ_a", s.get("i_a", 0.0))
+    logic_i += extra_logic_a
     derived["logic_rail_a"] = round(logic_i, 4)
     i_avg += to_batt(logic_i, LOGIC_RAIL_V)
     i_sustained += to_batt(logic_i, LOGIC_RAIL_V)

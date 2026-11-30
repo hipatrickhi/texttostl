@@ -375,3 +375,47 @@ def test_ai_pins_unpaired_bus_is_unmapped():
     pp = wiring.pins_for(inst)
     assert pp["bus"] == {} and {u["pin"] for u in pp["unmapped"]} == {"TX", "SDA"}
     assert wiring.pins_for({"origin": "ai_proposed", "catalog_id": None, "pins": []}) is None
+
+
+# ── 1-E 추정 전원 예산 ───────────────────────────────────────────────────
+
+def _spec_of(g: ProjectGraph, role: str) -> dict[str, Any]:
+    return next(s for s in g.by_type("PartSpec") if s["role"] == role)
+
+
+def test_power_budget_marked_estimate():
+    from hwcopilot.engines.e5_wiring import WiringEngine
+    g = _mouse_graph()
+    base = dict(_spec_of(g, "power_regulation"))
+    _run_e3(g, FakeLLM(MOUSE_PROPOSALS))
+    reg = _spec_of(g, "power_regulation")
+    assert base["verified"] != "ai_estimate"
+    assert reg["verified"] == "ai_estimate"                         # G-010: 추정 입력으로 계산됨
+    assert reg["derived"]["ai_logic_a"] == 0.04                     # 20 mA × 2
+    assert reg["derived"]["logic_rail_a"] > base["derived"]["logic_rail_a"]
+    assert _spec_of(g, "power_source")["verified"] == "ai_estimate"
+    WiringEngine(g).run(Task("recheck"))
+    rails = [r for r in g.by_type("Rail") if any(l.get("estimate") for l in r.get("loads", []))]
+    assert rails and all(r["verified"] == "ai_estimate" for r in rails)
+    ai_load = next(l for r in rails for l in r["loads"] if l["part"] == _inst(g, "BLK-080")["id"])
+    assert ai_load["i_a"] == 0.02                                    # 기본값 0.02 가 아니라 key_specs 의 20 mA
+    assert all(r["verified"] == "rule" for r in g.by_type("Rail") if r not in rails)
+
+
+def test_ai_part_without_current_warns():
+    g = _mouse_graph()
+    props = [_prop("motion_sensor", "전류 모르는 센서", key_specs=[{"key": "dpi", "value": 800, "unit": "cpi"}]),
+             _prop("button_input", "스위치", key_specs=[{"key": "i_max", "value": 1, "unit": "A"}])]
+    _run_e3(g, FakeLLM(props))
+    compat_issues = [i for s in g.by_type("PartSpec") for i in s.get("compat") or []]
+    assert any(i["rule"] == "CMP-AI-CURRENT" and "전류 모르는 센서" in i["message"] for i in compat_issues)
+    assert _spec_of(g, "power_regulation")["derived"]["ai_logic_a"] == 1.0   # 아는 것만 더함
+
+
+def test_ai_power_part_no_margins_and_off_unchanged():
+    from hwcopilot.services import compat, sizing
+    assert sizing.ai_current_a({"key_specs": [{"key": "i_typ", "value": 300, "unit": "uA"}]}) == 0.0003
+    assert sizing.ai_current_a({"key_specs": [{"key": "i_typ", "value": 3, "unit": "V"}]}) is None
+    assert compat.ai_checks({}, [], {}) is None                     # AI 부품 없으면 그대로
+    res = compat.ai_checks({}, [{"role": "power_source", "name": "AI 배터리"}], {})
+    assert res["margins"] == {} and any(i["rule"] == "CMP-AI-POWER" for i in res["issues"])

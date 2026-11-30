@@ -92,6 +92,28 @@ def servo_rail_current(stall_a: float, run_a: float, n: int) -> dict[str, Any]:
               stall_a=stall_a, run_a=run_a, n=n)
 
 
+_CURRENT_KEYS = ("i_typ", "i_avg", "i_op", "i_supply", "i_a", "current", "i_max")   # 앞쪽이 우선
+_CURRENT_UNITS = {"a": 1.0, "ma": 1e-3, "ua": 1e-6, "µa": 1e-6, "μa": 1e-6}
+
+
+def ai_current_a(part: dict[str, Any]) -> float | None:
+    """AI 제안 부품 key_specs 에서 동작 전류(A)를 읽는다. 단위가 전류 단위가 아니거나 없으면 None (추정값)."""
+    found: dict[str, float] = {}
+    for s in part.get("key_specs") or []:
+        if not isinstance(s, dict):
+            continue
+        k, v, u = str(s.get("key") or "").lower(), s.get("value"), str(s.get("unit") or "").strip().lower()
+        if k in _CURRENT_KEYS and u in _CURRENT_UNITS and isinstance(v, (int, float)) and not isinstance(v, bool) \
+                and math.isfinite(v) and v >= 0:
+            found.setdefault(k, v * _CURRENT_UNITS[u])
+    return next((round(found[k], 6) for k in _CURRENT_KEYS if k in found), None)
+
+
+def ai_extra_load(i_list: list[float], logic_v: float) -> dict[str, Any]:
+    """AI 제안 부품(카탈로그 밖)의 로직 레일 전류 합. 입력이 AI 추정값이므로 결과도 추정이다."""
+    return _r(round(sum(i_list), 4), "A", "Σ AI 제안 부품 동작 전류 (추정)", i_list=list(i_list), logic_v=logic_v)
+
+
 def fuse_rating(i_cont_a: float, ratings: list[float], factor: float = 1.25) -> dict[str, Any]:
     need = i_cont_a * factor
     pick = next((r for r in sorted(ratings) if r >= need), None)
@@ -107,5 +129,6 @@ for _n, _f in {
     "calc.battery_requirements": battery_requirements,
     "calc.servo_rail_current": servo_rail_current,
     "calc.fuse_rating": fuse_rating,
+    "calc.ai_extra_load": ai_extra_load,
 }.items():
     register_calc(_n, _f)

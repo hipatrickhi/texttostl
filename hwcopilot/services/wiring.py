@@ -307,7 +307,10 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
 
     def load(rail: str, part: dict[str, Any], i_a: float, i_peak: float | None = None) -> None:
         if rail in rails:
-            rails[rail]["loads"].append({"part": part["id"], "i_a": round(i_a, 4), "i_peak_a": round(i_peak or i_a, 4)})
+            entry = {"part": part["id"], "i_a": round(i_a, 4), "i_peak_a": round(i_peak or i_a, 4)}
+            if part.get("origin") == "ai_proposed":
+                entry["estimate"] = True           # AI 제안 부품의 전류는 추정 → 레일도 추정으로 표시 (E5)
+            rails[rail]["loads"].append(entry)
 
     load("5V", ctrl, _specs(ctrl).get("i_typ_a", 0.05))
 
@@ -361,7 +364,8 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
                         issue("E5-NO-RAIL", "error", [inst["id"]], f"{inst['name']} 공급 전압에 맞는 레일이 없습니다.")
                         continue
                     add(rail, member)
-                    load(rail, inst, s.get("i_a", s.get("i_typ_a", 0.02)))
+                    i_ai = compat.sizing.ai_current_a(inst) if inst.get("origin") == "ai_proposed" else None
+                    load(rail, inst, i_ai if i_ai is not None else s.get("i_a", s.get("i_typ_a", 0.02)))
             for sig in pp.get("signals", []):
                 key = f"{ref}.{sig['pin']}"
                 level = sig.get("level")

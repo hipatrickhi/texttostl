@@ -106,9 +106,12 @@ class WiringEngine(Engine):
         for k, (key, node) in enumerate(sorted(want.items())):
             t = key[0]
             ex = have.get(key)
+            # AI 제안 부품의 추정 전류·핀이 들어간 레일·넷은 추정
+            est = node.get("estimate") or any(l.get("estimate") for l in node.get("loads", []))
+            node = {**node, "verified": "ai_estimate" if est else "rule"}
             if ex is None:
                 ref = f"$w{k}"
-                p.add_node({"id": ref, "type": t, **node, "verified": "rule"})
+                p.add_node({"id": ref, "type": t, **node})
                 for pid in sorted(targets(node)):
                     p.add_edge(ref, "connects", pid)
             else:
