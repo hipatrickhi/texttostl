@@ -71,3 +71,68 @@ def test_cite_logs_effort_time_tokens_and_truncation():
     log2: list[dict[str, Any]] = []
     assert llm2.cite(pdf_bytes=b"%PDF", prompt="p", engine="E4", log=log2) is None
     assert log2[-1]["error"] == "truncated"
+
+
+# ------------------------------------------------------------------ 3-B 설정 파일
+import json  # noqa: E402
+
+import pytest  # noqa: E402
+
+from hwcopilot import llm as llm_mod  # noqa: E402
+
+
+@pytest.fixture
+def settings_file(tmp_path, monkeypatch):
+    """설정 파일을 임시 파일로 바꾼다. 쓰고 나면 캐시를 비워 다른 시험에 새지 않게."""
+    path = tmp_path / "ai_settings.json"
+
+    def write(cfg: dict[str, Any]) -> None:
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        llm_mod.ai_settings.cache_clear()
+        llm_mod.settings_for.cache_clear()
+
+    monkeypatch.setattr(llm_mod, "SETTINGS_FILE", path)
+    yield write
+    llm_mod.ai_settings.cache_clear()
+    llm_mod.settings_for.cache_clear()
+
+
+def test_settings_change_effort(settings_file):
+    settings_file({"default": {"effort": "medium", "max_tokens": 1000, "timeout_s": 50},
+                   "engines": {"E2": {"effort": "high"}, "E6.cad_code": {"effort": "low", "timeout_s": 9}}})
+    llm, msgs = fake_llm()
+    llm.json(system="s", prompt="p", schema=SCHEMA, engine="E2")
+    llm.json(system="s", prompt="p", schema=SCHEMA, engine="E6", purpose="cad_code")
+    llm.json(system="s", prompt="p", schema=SCHEMA, engine="E9")
+    got = [(c["output_config"]["effort"], c["max_tokens"], c["timeout"]) for c in msgs.calls]
+    assert got == [("high", 1000, 50.0), ("low", 1000, 9.0), ("medium", 1000, 50.0)]
+    # 값을 바꾸면 같은 엔진의 effort 가 바뀐다
+    settings_file({"default": {"effort": "medium"}, "engines": {"E2": {"effort": "low"}}})
+    llm.json(system="s", prompt="p", schema=SCHEMA, engine="E2")
+    assert msgs.calls[-1]["output_config"]["effort"] == "low"
+    # 명시 인자는 설정보다 우선 (예전 호출 방식과 호환)
+    llm.json(system="s", prompt="p", schema=SCHEMA, engine="E2", effort="high")
+    assert msgs.calls[-1]["output_config"]["effort"] == "high"
+
+
+def test_settings_bad_effort_falls_back_to_medium(settings_file):
+    settings_file({"default": {"effort": "max"}})
+    assert llm_mod.settings_for("E1")["effort"] == "medium"
+
+
+def test_shipped_settings_file_is_valid():
+    cfg = llm_mod.ai_settings()
+    for key, v in cfg["engines"].items():
+        assert v.get("effort", "medium") in llm_mod.EFFORTS, key
+    assert llm_mod.settings_for("E2")["effort"] == "high"
+    assert llm_mod.settings_for("E6", "cad_code")["effort"] == "high"
+    assert llm_mod.settings_for("E9")["effort"] == "low"
+
+
+def test_run_tools_uses_settings(settings_file):
+    settings_file({"default": {"effort": "medium", "max_tokens": 777, "timeout_s": 40},
+                   "engines": {"E15": {"effort": "low"}}})
+    llm, msgs = fake_llm()
+    out = llm.run_tools(system="s", prompt="p", tools=[], handlers={}, final_schema=SCHEMA, engine="E15")
+    assert out == {"ok": True}
+    assert {(c["output_config"]["effort"], c["max_tokens"], c["timeout"]) for c in msgs.calls} == {("low", 777, 40.0)}

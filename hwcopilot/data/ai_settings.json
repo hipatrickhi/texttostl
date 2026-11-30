@@ -1,0 +1,22 @@
+{
+  "_doc": "AI 호출 설정 (지시 3). 엔진 이름(또는 '엔진.용도')별 effort(low|medium|high)·max_tokens·timeout_s. 찾는 순서: default → 엔진 → 엔진.용도. 호출부 코드에는 effort 를 쓰지 않고 여기서 바꾼다. 설계 판단은 깊게(high), 추출은 보통(medium), 문장 다듬기는 가볍게(low).",
+  "default": {"effort": "medium", "max_tokens": 16000, "timeout_s": 120},
+  "engines": {
+    "E1": {"effort": "medium", "_why": "문장에서 수치 추출"},
+    "E2": {"effort": "high", "_why": "기능 블록 판단"},
+    "E3": {"effort": "medium", "_why": "부품 절충 설명"},
+    "E3.propose": {"effort": "high", "_why": "카탈로그 밖 부품 제안 (설계 판단)"},
+    "E4": {"effort": "medium", "_why": "데이터시트 인용·정규화 (CLI 배치)"},
+    "E6.cad_params": {"effort": "medium", "_why": "템플릿 매개변수 조정"},
+    "E6.cad_code": {"effort": "high", "timeout_s": 180, "_why": "자유 형식 CAD 코드 설계"},
+    "E6.cad_fix": {"effort": "high", "_why": "CAD 코드 오류 고치기"},
+    "E9": {"effort": "low", "timeout_s": 60, "_why": "조립 문장 다듬기"},
+    "E10": {"effort": "medium", "_why": "앱 loop() 초안"},
+    "E11": {"effort": "low", "timeout_s": 60, "_why": "불확도 설명 문장"},
+    "E14": {"effort": "high", "_why": "안전 위험 판단"},
+    "E15": {"effort": "high", "_why": "설계자: 전체 초안 (도구 호출)"},
+    "CHAT": {"effort": "medium", "_why": "대화 답·수정 제안"},
+    "SITE-3D": {"effort": "low", "timeout_s": 60, "_why": "3D 개념 모양"},
+    "ping": {"effort": "low", "max_tokens": 200, "timeout_s": 30, "_why": "연결 확인"}
+  }
+}

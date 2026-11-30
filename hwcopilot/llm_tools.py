@@ -51,14 +51,19 @@ def _run_handler(handlers: dict[str, Callable[[Any], Any]], name: str, args: Any
 def run_tools(llm: Any, *, system: str, prompt: str, tools: list[dict[str, Any]],
               handlers: dict[str, Callable[[Any], Any]], final_schema: dict[str, Any], engine: str,
               log: list[dict[str, Any]] | None = None, max_turns: int = 8, deadline_s: float | None = None,
-              effort: str = "high", max_tokens: int = 16000) -> dict[str, Any] | None:
+              effort: str | None = None, max_tokens: int | None = None, purpose: str = "") -> dict[str, Any] | None:
     """도구를 쓰며 생각한 뒤 final_schema 에 맞는 dict 를 돌려준다. 실패면 None.
-    max_turns = 도구를 쓸 수 있는 턴 수 (마지막 구조화 출력 턴은 따로). deadline_s = 전체 시간 상한(초)."""
+    max_turns = 도구를 쓸 수 있는 턴 수 (마지막 구조화 출력 턴은 따로). deadline_s = 전체 시간 상한(초).
+    effort·max_tokens·요청당 timeout 은 data/ai_settings.json 의 (engine, purpose) 설정 (넘긴 인자가 우선)."""
     if not llm.available():
         return None
     import anthropic
 
-    from .llm import MODEL
+    from .llm import MODEL, settings_for
+
+    st = settings_for(engine, purpose)
+    effort = effort or st["effort"]
+    max_tokens = max_tokens or st["max_tokens"]
 
     start = time.monotonic()
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
@@ -74,12 +79,13 @@ def run_tools(llm: Any, *, system: str, prompt: str, tools: list[dict[str, Any]]
         if final:
             params["tool_choice"] = {"type": "none"}
             params["output_config"] = {"effort": effort, "format": {"type": "json_schema", "schema": final_schema}}
+        params["timeout"] = st["timeout_s"]
         if deadline_s is not None:
             left = deadline_s - (time.monotonic() - start)
             if left <= 1:
                 add({"engine": engine, "kind": "skipped", "turn": turn, "reason": "시간 상한"})
                 return None
-            params["timeout"] = left
+            params["timeout"] = min(left, st["timeout_s"])
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                  "turn": turn, "effort": effort, "final": final}
         if turn == 0:

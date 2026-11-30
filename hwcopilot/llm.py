@@ -20,6 +20,7 @@ import json
 import os
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,29 @@ load_env_file()
 # 다르게 부르면 HWCOPILOT_AI_MODEL 로 바꾼다. SDK 가 ANTHROPIC_BASE_URL 을 스스로 읽는다.
 MODEL = os.environ.get("HWCOPILOT_AI_MODEL") or DEFAULT_MODEL
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+SETTINGS_FILE = Path(__file__).resolve().parent / "data" / "ai_settings.json"
+EFFORTS = ("low", "medium", "high")
+
+
+@lru_cache(maxsize=1)
+def ai_settings() -> dict[str, Any]:
+    """data/ai_settings.json (한 번만 읽는다. 시험에서 바꾸면 ai_settings.cache_clear(); settings_for.cache_clear())."""
+    return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=None)
+def settings_for(engine: str, purpose: str = "") -> dict[str, Any]:
+    """엔진(·용도)의 호출 설정 {effort, max_tokens, timeout_s}. default → 엔진 → '엔진.용도' 순서로 덮는다."""
+    cfg = ai_settings()
+    out = dict(cfg.get("default") or {})
+    eng = cfg.get("engines") or {}
+    for key in ([engine, f"{engine}.{purpose}"] if purpose else [engine]):
+        out.update({k: v for k, v in (eng.get(key) or {}).items() if not k.startswith("_")})
+    if out.get("effort") not in EFFORTS:
+        out["effort"] = "medium"
+    out["max_tokens"] = int(out.get("max_tokens") or 16000)
+    out["timeout_s"] = float(out.get("timeout_s") or 120)
+    return out
 
 
 class LLM:
@@ -111,11 +135,16 @@ class LLM:
         return self._client.beta.messages.create(**params)  # type: ignore[union-attr]
 
     def json(self, *, system: str, prompt: str, schema: dict[str, Any], engine: str,
-             log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
-        """스키마에 맞는 JSON 하나를 돌려준다. 실패/거절이면 None."""
+             log: list[dict[str, Any]] | None = None, effort: str | None = None,
+             purpose: str = "") -> dict[str, Any] | None:
+        """스키마에 맞는 JSON 하나를 돌려준다. 실패/거절이면 None.
+        effort·max_tokens·timeout 은 data/ai_settings.json 의 (engine, purpose) 설정. effort 를 넘기면 그 값이 우선."""
         if not self.available():
             return None
         import anthropic
+
+        st = settings_for(engine, purpose)
+        effort = effort or st["effort"]
 
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                  "effort": effort, "system": system, "prompt": prompt}
@@ -123,7 +152,8 @@ class LLM:
         try:
             resp = self._create(
                 model=MODEL,
-                max_tokens=16000,
+                max_tokens=st["max_tokens"],
+                timeout=st["timeout_s"],
                 output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
@@ -167,7 +197,8 @@ class LLM:
         return run_tools(self, **kwargs)
 
     def cite(self, *, pdf_bytes: bytes, prompt: str, engine: str,
-             log: list[dict[str, Any]] | None = None, effort: str = "medium") -> dict[str, Any] | None:
+             log: list[dict[str, Any]] | None = None, effort: str | None = None,
+             purpose: str = "") -> dict[str, Any] | None:
         """PDF 를 인용 기능을 켜고 읽힌다. {"text", "citations": [{"cited_text", "page"}]} 또는 None.
         인용은 구조화 출력과 같은 요청에 쓸 수 없으므로 여기서는 output_config.format 을 쓰지 않는다."""
         if not self.available():
@@ -176,6 +207,9 @@ class LLM:
 
         import anthropic
 
+        st = settings_for(engine, purpose)
+        effort = effort or st["effort"]
+
         entry: dict[str, Any] = {"engine": engine, "model": MODEL, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                  "effort": effort, "prompt": prompt, "document": f"PDF {len(pdf_bytes)} bytes",
                                  "citations": True}
@@ -183,7 +217,8 @@ class LLM:
         try:
             resp = self._create(
                 model=MODEL,
-                max_tokens=16000,
+                max_tokens=st["max_tokens"],
+                timeout=st["timeout_s"],
                 output_config={"effort": effort},
                 messages=[{"role": "user", "content": [
                     {"type": "document", "citations": {"enabled": True},
