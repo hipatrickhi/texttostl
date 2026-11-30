@@ -357,3 +357,75 @@ def test_apply_updates_design_json(datadir):
     rec = json.loads((datadir / "formlab" / "designs" / f"{pid}.json").read_text(encoding="utf-8"))
     assert rec["owner"] == "owner1" and rec["created_at"] == "2026-11-30T00:00:00+00:00"
     assert any("JGA25" in (p.get("name") or "") for p in rec["design"]["parts"])
+
+
+# ---------------------------------------------------------------- 6-E 한 턴
+from hwcopilot.agent.chat import turn  # noqa: E402
+
+
+class FakeLLM:
+    """tests/test_cad_ai.py 와 같은 형식: 정해 둔 답을 차례로 돌려주고 받은 인자를 남긴다."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def available(self):
+        return True
+
+    def json(self, *, log=None, **kw):
+        self.calls.append(kw)
+        return self.replies.pop(0) if self.replies else None
+
+
+def test_why_driver_answers_from_decision_rev_unchanged(car):
+    g, _ = car
+    rev, h, n_ai = g.rev, g.state_hash(), len(g.ai_log)
+    r = turn(g, "왜 이 드라이버야?")
+    drv = _inst(g, "motor_driver")
+    assert r["kind"] == "answer" and drv["name"] in r["text"]
+    assert "고른 이유" in r["text"] and "다른 후보" in r["text"]          # 저장된 근거(PartSpec·Decision)로 답한다
+    assert (g.rev, g.state_hash(), len(g.ai_log)) == (rev, h, n_ai)
+
+
+def test_chat_rule_stronger_motor_proposal(car):
+    g, _ = car
+    rev = g.rev
+    r = turn(g, "모터를 더 센 것으로")
+    assert r["kind"] == "proposal" and r["source"] == "rule"
+    roles = {c["role"] for c in r["proposal"]["parts_changed"]}
+    assert "drive_motor" in roles and roles & {"motor_driver", "power_source"} and g.rev == rev
+    assert r["proposal"]["patches"][0]["rationale"].startswith("대화: 모터를 더 센 것으로 / swap_part(")
+    assert "적용할까요" in r["text"]
+
+
+def test_chat_ambiguous_asks_one_question(car):
+    g, _ = car
+    r = turn(g, "좀 바꿔 줘")
+    assert r["kind"] == "question" and 2 <= len(r["options"]) <= 4 and r["recommend"] in r["options"]
+
+
+def test_chat_fakellm_proposal(car):
+    g, _ = car
+    req = next(x for x in g.by_type("Requirement") if x["metric"] == "speed")
+    llm = FakeLLM([{"kind": "proposal", "text": "속도를 올려요", "options": [], "recommend": "",
+                    "ops": [{"op": "set_requirement", "req_id": req["id"], "target": 0.5}]}])
+    r = turn(g, "조금 더 빨랐으면 좋겠어", llm=llm)
+    assert r["kind"] == "proposal" and r["source"] == "ai" and r["proposal"]["ok"]
+    assert r["proposal"]["ops"] == [{"op": "set_requirement", "req_id": req["id"], "target": 0.5}]
+    assert llm.calls and llm.calls[0]["engine"] == "CHAT" and "조금 더 빨랐으면" in llm.calls[0]["prompt"]
+
+
+def test_chat_rejects_unknown_op(car):
+    g, _ = car
+    rev = g.rev
+    for bad in ([{"op": "delete_all"}], [{"op": "swap_part", "part_id": "PRT-999", "catalog_id": STRONG}]):
+        llm = FakeLLM([{"kind": "proposal", "text": "", "options": [], "recommend": "", "ops": bad}])
+        r = turn(g, "다 지워", llm=llm)
+        assert r["kind"] == "error" and "proposal" not in r and g.rev == rev
+
+
+def test_chat_ai_failure_falls_back_to_rules(car):
+    g, _ = car
+    r = turn(g, "왜 이 드라이버야?", llm=FakeLLM([None]))
+    assert r["kind"] == "answer" and r["source"] == "rule"
