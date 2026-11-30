@@ -15,6 +15,7 @@ AI가 맡는 부분 : 절충 설명 문장  [HWCOPILOT_USE_AI=1 일 때, 숫자�
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import math
@@ -486,13 +487,16 @@ class PartsEngine(Engine):
                 spec_node.update(options=[], unverified=True, ai_proposed=True, reason=missing.get(role, "후보 없음"),
                                  compat=[i for i in final["issues"] if role in i["roles"]] if final else [],
                                  verified="unverified")
+                if (existing_spec.get(bid) or {}).get("ai_proposal_none"):
+                    spec_node["ai_proposal_none"] = None   # 이제는 제안이 있다
                 self._upsert(p, existing_spec.get(bid), spec_node)
                 if ai_part:              # 빈 dict = 이미 있는 AI 제안을 그대로 둔다 (다시 묻지 않음)
                     self._put_inst(p, existing_inst.get(bid), bid, ai_part)
                 n_ai += 1
                 continue
             if role in missing or not final:
-                spec_node.update(options=[], unverified=True, reason=missing.get(role, "후보 없음"), verified="unverified")
+                spec_node.update(options=[], unverified=True, reason=missing.get(role, "후보 없음"), verified="unverified",
+                                 ai_proposal_none=self._none.get(role))
                 self._upsert(p, existing_spec.get(bid), spec_node)
                 continue
             options = []
@@ -582,6 +586,9 @@ class PartsEngine(Engine):
         g = self.graph
         out: dict[str, dict[str, Any]] = {}
         ask: dict[str, dict[str, Any]] = {}
+        spec_of = {s.get("block"): s for s in g.by_type("PartSpec")}
+        self._none: dict[str, str] = {}      # 역할 -> 입력 해시: AI 가 제안을 주지 못한 블록 (같은 입력이면 다시 묻지 않음)
+        hashes = {r: self._proposal_hash(r, b) for r, b in blocks.items()}
         for role, why in missing.items():
             b = blocks.get(role)
             if b is None or role == "controller":
@@ -589,6 +596,8 @@ class PartsEngine(Engine):
             ex = existing_inst.get(b["id"])
             if ex and ex.get("origin") == "ai_proposed":
                 out[b["id"]] = {}
+            elif (spec_of.get(b["id"]) or {}).get("ai_proposal_none") == hashes[role]:
+                self._none[role] = hashes[role]   # 지난번에 같은 입력으로 제안을 받지 못함 → 다시 묻지 않는다
             else:
                 ask[role] = {"block": role, "name": b.get("name"), "purpose": b.get("why") or b.get("name"),
                              "why_missing": why}
@@ -617,7 +626,18 @@ class PartsEngine(Engine):
                 continue
             out[blocks[pr["block"]]["id"]] = inst
             ask.pop(pr["block"], None)            # 한 블록에 제안 하나
+        if ai is not None:                        # 답은 왔는데 제안이 없거나 검사에 떨어진 블록 (호출 실패는 기억하지 않음)
+            for role in ask:
+                self._none[role] = hashes[role]
         return out
+
+    def _proposal_hash(self, role: str, b: dict[str, Any]) -> str:
+        """AI 부품 제안의 입력 해시: 블록 역할·이름·설명 + 요구사항 목표 + 사용자 답변."""
+        g = self.graph
+        reqs = sorted((str(r.get("metric")), str(r.get("target"))) for r in g.by_type("Requirement"))
+        src = json.dumps([role, b.get("name"), b.get("why"), reqs, (g.profile or {}).get("answers", {})],
+                         ensure_ascii=False, sort_keys=True, default=str)
+        return hashlib.sha256(src.encode("utf-8")).hexdigest()[:16]
 
     def _upsert(self, p, existing: dict[str, Any] | None, node: dict[str, Any]) -> None:
         if existing is None:

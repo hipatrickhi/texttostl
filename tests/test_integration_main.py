@@ -93,3 +93,27 @@ def test_host_interface_needs_no_part(on, tmp_path):
     assert not [k for k in gaps.load(path)["items"] if k.startswith("host_interface")]
     row = next(p for p in to_design(g, "P", "USB 마우스")["parts"] if p.get("role") == "host_interface")
     assert row["noPurchase"] and row["spec"].startswith("구매 불필요")
+
+
+# ---------------------------------------------------------------- 결정 2: "제안 없음" 기억
+def test_no_proposal_remembered_until_input_changes():
+    from test_ai_proposed_parts import _mouse_graph, _run_e3
+    g = _mouse_graph()
+    empty = FakeLLM([])                                    # 답은 오지만 제안이 없음
+    _run_e3(g, empty)
+    assert empty.n("proposals") == 1
+    spec = next(s for s in g.by_type("PartSpec") if s["role"] == "motion_sensor")
+    assert spec["ai_proposal_none"] and spec["unverified"]
+    _run_e3(g, empty)                                      # 같은 입력 → 다시 묻지 않음
+    assert empty.n("proposals") == 1
+    g.profile.setdefault("answers", {})["environment"] = "실내"   # 입력이 바뀜 → 다시 물음, 이번엔 제안이 옴
+    full = FakeLLM(MOUSE_PROPOSALS)
+    _run_e3(g, full)
+    assert full.n("proposals") == 1
+    spec = next(s for s in g.by_type("PartSpec") if s["role"] == "motion_sensor")
+    assert not spec.get("ai_proposal_none") and spec.get("ai_proposed")
+    failed = FakeLLM([])                                   # 호출 자체가 실패(None)면 기억하지 않는다
+    failed.json = lambda **kw: None
+    g2 = _mouse_graph()
+    _run_e3(g2, failed)
+    assert not next(s for s in g2.by_type("PartSpec") if s["role"] == "motion_sensor").get("ai_proposal_none")
