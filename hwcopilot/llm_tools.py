@@ -17,10 +17,8 @@ import json
 import time
 from typing import Any, Callable
 
-# main 의 llm.py ERR_REFUSAL / ERR_BAD_JSON / ERR_TRUNCATED 와 같은 값. 병합하면 그 상수를 import 해서 쓴다.
-ERR_REFUSAL = "refusal"
-ERR_BAD_JSON = "bad_json"
-ERR_TRUNCATED = "truncated"
+# 오류 문자열은 llm.py 와 한 곳에서 (llm.py 는 run_tools 를 함수 안에서 import 하므로 순환 없음)
+from .llm import ERR_BAD_JSON, ERR_REFUSAL, ERR_TRUNCATED
 
 MAX_RESULT_CHARS = 12000   # 도구 결과 하나가 문맥을 다 차지하지 않게
 FINAL_ASK = "지금까지 확인한 내용으로 최종 설계 초안을 스키마에 맞춰 내 주세요. 도구는 더 쓰지 않습니다."

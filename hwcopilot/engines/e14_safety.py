@@ -165,6 +165,9 @@ class SafetyEngine(Engine):
         cache = self.llm.__dict__.setdefault("_e14_hazard_cache", {})
         if ck in cache:
             ai = cache[ck]
+            # API 를 다시 부르지 않았으므로 호출 수에는 넣지 않고, AI 상태 통계(entry_outcome)는 ok 로 센다
+            record_discard(g.ai_log, self.code, {"cache_key": ck[:16]}, "같은 요청의 이전 AI 답을 다시 씀",
+                           kind="cached")
         else:
             ai = self.tool("llm.hazards", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=schema,
                            engine=self.code, log=g.ai_log)

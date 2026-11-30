@@ -259,7 +259,10 @@ def entry_outcome(entry: dict[str, Any]) -> str | None:
         return "ok"
     if kind:
         return None
-    if entry.get("error") or entry.get("stop_reason") == "refusal" or "response" not in entry:
+    if entry.get("error") or entry.get("stop_reason") == "refusal":
+        return "failed"
+    # 도구를 쓰는 대화(llm_tools.run_tools)의 중간 요청은 답 대신 도구 요청(stop_reason tool_use)을 받는다 — 성공
+    if "response" not in entry and entry.get("stop_reason") != "tool_use":
         return "failed"
     return "ok"
 
