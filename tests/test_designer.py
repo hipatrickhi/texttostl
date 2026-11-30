@@ -211,7 +211,7 @@ def test_run_tools_two_calls_then_final():
 
 def test_run_tools_gateway_400_returns_none(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gw.example/v1")
-    m = fake_llm([bad_request("tools are not supported by this gateway")])
+    m = fake_llm([bad_request("tools are not supported by this gateway")] * 2)   # 1차 + fallbacks 뺀 재시도
     log = []
     out = m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=dt.HANDLERS, final_schema=FINAL_SCHEMA,
                       engine="E15", log=log)
@@ -220,12 +220,21 @@ def test_run_tools_gateway_400_returns_none(monkeypatch):
     assert [e for e in log if "kind" not in e][0]["error"].startswith("400")
 
 
-def test_fallbacks_turned_off_only_for_fallback_errors(monkeypatch):
+def test_fallbacks_off_only_when_retry_succeeds(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gw.example/v1")
-    m = fake_llm([bad_request("unknown parameter: fallbacks"), reply("end_turn", text='{"ok": true}')])
+    m = fake_llm([bad_request("unknown parameter"), reply("end_turn", text='{"ok": true}')])
     out = m.json(system="s", prompt="p", schema={"type": "object"}, engine="E1", log=[])
     assert out == {"ok": True} and m._server_fallback is False
     assert "fallbacks" in m._client.requests[0] and "fallbacks" not in m._client.requests[1]
+
+
+def test_fallbacks_kept_when_retry_also_fails(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gw.example/v1")
+    m = fake_llm([bad_request("tools not supported"), bad_request("tools not supported")])
+    log = []
+    out = m.json(system="s", prompt="p", schema={"type": "object"}, engine="E1", log=log)
+    assert out is None and m._server_fallback is True and log[-1]["error"].startswith("400")
+    assert len(m._client.requests) == 2
 
 
 def test_run_tools_deadline():
