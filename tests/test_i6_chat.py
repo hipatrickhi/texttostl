@@ -627,3 +627,17 @@ def test_remove_block_keeps_unrelated_ids():
         {nid for nid, n in before.items() if n["type"] == "PartInstance" and n["block"] != b["id"]}
     with pytest.raises(OpError):
         check_op(g, {"op": "remove_block", "block_id": b["id"]})             # 이미 뺀 블록
+
+
+def test_remove_motor_hints_driver(car):
+    g, _ = car
+    motor_blk = next(b for b in g.by_type("FunctionBlock") if b["role"] == "drive_motor")
+    r = preview(g, [{"op": "remove_block", "block_id": motor_blk["id"]}])
+    assert r["ok"] and "motor_driver" in {x["role"] for x in r["related_blocks"]}
+    assert all("뺄까요" in x["question"] for x in r["related_blocks"])
+    assert not any(c["role"] == "motor_driver" and c["after"] is None for c in r["parts_changed"])   # 자동으로 빼지 않음
+    sensor_blk = next(b for b in g.by_type("FunctionBlock") if b["role"] == "sensor_distance")
+    assert preview(g, [{"op": "remove_block", "block_id": sensor_blk["id"]}])["related_blocks"] == []
+    out = turn(g, "모터 빼 줘", llm=FakeLLM([{"kind": "proposal", "text": "", "options": [], "recommend": "",
+                                               "ops": [{"op": "remove_block", "block_id": motor_blk["id"]}]}]))
+    assert out["kind"] == "proposal" and any("같이 빼기" in o for o in out["options"]) and "뺄까요" in out["text"]

@@ -68,6 +68,26 @@ def summarize(before: ProjectGraph, after: ProjectGraph, bom_before: dict, bom_a
     }
 
 
+def related_blocks(after: ProjectGraph, removed: list[str]) -> list[dict[str, Any]]:
+    """블록을 뺀 뒤, 그 블록 때문에 필요했던(완전성 규칙의 require_role) 블록 중 이제 필요하게 만드는 블록이 없는 것.
+    자동으로 빼지 않고 힌트로만 돌려준다 (예: 모터를 빼면 드라이버)."""
+    from ..services import domain
+    pack = next((a.get("value") for a in after.by_type("Assumption") if a.get("key") == "domain_pack"), None)
+    live = [b for b in after.by_type("FunctionBlock") if not b.get("excluded")]
+    live_roles = {b["role"] for b in live}
+    gone_roles = {(after.nodes.get(i) or {}).get("role") for i in removed}
+    out = []
+    for rule in domain.completeness_rules(pack):
+        need, triggers = rule["require_role"], set(rule["if_any_role"])
+        if not (gone_roles & triggers) or need not in live_roles or live_roles & triggers:
+            continue
+        b = next(x for x in live if x["role"] == need)
+        if b["id"] not in {r["block_id"] for r in out}:
+            out.append({"block_id": b["id"], "role": need, "name": b.get("name") or need, "rule": rule["id"],
+                        "question": f"{b.get('name') or need} 도 뺄까요? ({rule['why']})"})
+    return out
+
+
 def preview(g: ProjectGraph, ops: list[dict[str, Any]], rationale: str = "대화 변경") -> dict[str, Any]:
     """연산을 사본에서 돌려 본 결과. ok=False 면 reason(사용자에게 보여 줄 이유)과 gate_issues."""
     base_rev, base_hash = g.rev, g.state_hash()
@@ -91,6 +111,7 @@ def preview(g: ProjectGraph, ops: list[dict[str, Any]], rationale: str = "대화
         "engines": [{"engine": r.engine, "status": r.status} for r in results],
         "patches": [e["patch"] for e in s.events if e["rev"] > base_rev],
         "profile_after": s.profile,
+        "related_blocks": related_blocks(s, [op["block_id"] for op in ops if op.get("op") == "remove_block"]),
         # 미리보기가 새로 만든 산출물 (메모리). 제안을 저장할 때 따로 파일로 두고, 적용할 때 진짜 저장소에 넣는다.
         "_blobs": dict(overlay._mem), "_index": dict(overlay._meta),
     })

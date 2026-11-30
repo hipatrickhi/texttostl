@@ -233,7 +233,12 @@ def turn(g: ProjectGraph, text: str, refs: list[str] | None = None, history: lis
     if not prev["ok"]:
         return {"kind": "error", "source": source, "text": f"이 변경은 검사를 통과하지 못했어요: {prev['reason']}",
                 "proposal": {k: v for k, v in prev.items() if not k.startswith("_") and k != "patches"}}
-    return {**res, "kind": "proposal", "text": res["text"] or _proposal_text(prev), "proposal": prev}
+    out_prop = {**res, "kind": "proposal", "text": res["text"] or _proposal_text(prev), "proposal": prev}
+    if prev.get("related_blocks"):          # 블록을 빼면 같이 쓸모없어지는 블록을 선택지로 (자동으로 빼지는 않음)
+        out_prop["text"] += "\n" + "\n".join(r["question"] for r in prev["related_blocks"])
+        out_prop["options"] = ["이대로 적용"] + [f"{r['name']} 도 같이 빼기" for r in prev["related_blocks"]][:3]
+        out_prop["recommend"] = "이대로 적용"
+    return out_prop
 
 
 def _proposal_text(prev: dict[str, Any]) -> str:
