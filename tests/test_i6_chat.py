@@ -1,4 +1,8 @@
 """대화로 묻고 고치기 (i6): 의도 분류·대화 기록·정확 복원·미리보기·적용 시험. AI 는 끈 채로 돈다."""
+import importlib
+
+import pytest
+
 from hwcopilot.engines.e0_orchestrator import Orchestrator, classify_intent
 from hwcopilot.graph.store import ProjectGraph
 
@@ -36,3 +40,44 @@ def test_free_text_fallback_only_when_single_open_question():
         if q["key"] != "environment":
             q["state"] = "answered"
     assert o._question_for("그냥 실내에서 써요")["key"] == "environment"
+
+
+# ---------------------------------------------------------------- 6-A
+
+@pytest.fixture
+def datadir(tmp_path, monkeypatch):
+    monkeypatch.setenv("HWCOPILOT_DATA_DIR", str(tmp_path))
+    return tmp_path
+
+
+PID = "p" * 24
+
+
+def test_chatlog_survives_reload(datadir):
+    from hwcopilot.web import chatlog
+    chatlog.append(PID, {"role": "user", "text": "모터를 더 센 것으로"})
+    chatlog.save_proposal(PID, {"id": "prop12345", "ops": [{"op": "swap_part"}]})
+    g, _ = _new("모터 2개 로버")
+    chatlog.save_snapshot(PID, g)
+    fresh = importlib.reload(chatlog)            # 서버를 다시 켠 것처럼 모듈 상태를 버린다
+    assert fresh.recent(PID)[0]["text"] == "모터를 더 센 것으로"
+    assert fresh.get_proposal(PID, "prop12345")["ops"][0]["op"] == "swap_part"
+    snap = fresh.get_snapshot(PID, g.rev)
+    assert snap["hash"] == g.state_hash() and fresh.snapshot_revs(PID) == [g.rev]
+
+
+def test_chatlog_append_only(datadir):
+    from hwcopilot.web import chatlog
+    first = chatlog.append(PID, {"role": "user", "text": "a"})
+    for i in range(12):
+        chatlog.append(PID, {"role": "assistant", "text": str(i)})
+    rows = chatlog.history(PID)
+    assert rows[0] == first and [r["seq"] for r in rows] == list(range(1, 14))
+    assert len(chatlog.recent(PID, 10)) == 10 and chatlog.recent(PID, 10)[-1]["text"] == "11"
+
+
+def test_chatlog_rejects_bad_ids(datadir):
+    from hwcopilot.web import chatlog
+    with pytest.raises(KeyError):
+        chatlog.append("../etc", {"text": "x"})
+    assert chatlog.get_proposal(PID, "../../x") is None
