@@ -228,7 +228,13 @@ class ArchitectureEngine(Engine):
 
         # 4) 블록 연결 (전원·신호)
         existing_links = {(l["src"], l["dst"], l["kind"]) for l in g.by_type("BlockLink")}
-        for j, link in enumerate(block_links(set(role_ref))):
+        # 사용자가 대화로 뺀 블록(excluded)은 남겨 두지만 연결하지 않는다
+        excluded = {r for r, b in existing.items() if b.get("excluded")}
+        gone_ids = {existing[r]["id"] for r in excluded}
+        for link_node in g.by_type("BlockLink"):
+            if link_node["src"] in gone_ids or link_node["dst"] in gone_ids:
+                p.remove_node(link_node["id"])
+        for j, link in enumerate(block_links(set(role_ref) - excluded)):
             src, dst = role_ref[link["from_role"]], role_ref[link["to_role"]]
             if (src, dst, link["kind"]) in existing_links:
                 continue

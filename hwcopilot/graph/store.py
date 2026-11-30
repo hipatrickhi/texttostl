@@ -35,6 +35,10 @@ class Patch:
     calcs: list[dict[str, Any]] = field(default_factory=list)  # {"fn","inputs","output","from"?,"to"?}
     ai_generated: bool = False
     revert_of: int | None = None   # 되돌리기 패치면 되돌리는 rev (사용자 잠금을 새로 걸지 않고 이전 상태를 복원)
+    # 정확 복원 패치 (restore_patch): 노드를 적힌 그대로 둔다 — rev_*·decision·잠금을 찍지 않고 stale 도 퍼뜨리지 않는다.
+    # profile 이 있으면 프로필도 그 값으로 바꾼다 (이전 값은 이벤트 before 에 남아 복원 자체도 되돌릴 수 있다).
+    restore: bool = False
+    profile: dict[str, Any] | None = None
 
     # --- 편의 생성자 ---
     def add_node(self, node: dict[str, Any]) -> "Patch":
@@ -67,6 +71,7 @@ class Patch:
             "actor": self.actor, "base_rev": self.base_rev, "ops": self.ops,
             "rationale": self.rationale, "sources": self.sources, "calcs": self.calcs,
             "ai_generated": self.ai_generated, "revert_of": self.revert_of,
+            **({"restore": True} if self.restore else {}),
         }
 
 
@@ -190,12 +195,13 @@ class ProjectGraph:
                 else:
                     node["id"] = nid
                     self._bump_counter(nid)
-                node.setdefault("owner", patch.actor if patch.actor != "user" else NODE_TYPES[node["type"]][1][0])
-                node.setdefault("status", "locked" if patch.actor == "user" else "valid")
-                node.setdefault("verified", "unverified")
-                node["rev_created"] = rev
-                node["rev_updated"] = rev
-                node["decision"] = decision_id
+                if not patch.restore:
+                    node.setdefault("owner", patch.actor if patch.actor != "user" else NODE_TYPES[node["type"]][1][0])
+                    node.setdefault("status", "locked" if patch.actor == "user" else "valid")
+                    node.setdefault("verified", "unverified")
+                    node["rev_created"] = rev
+                    node["rev_updated"] = rev
+                    node["decision"] = decision_id
                 self.nodes[node["id"]] = node
                 touched.add(node["id"])
                 created.append(node["id"])
@@ -217,6 +223,10 @@ class ProjectGraph:
                 node.update(fields)
                 for k in unset:
                     node.pop(k, None)
+                if patch.restore:          # 적힌 값 그대로 (관리 필드·잠금·상태도 패치가 정한 값)
+                    if (set(op["fields"]) | set(unset)) - {"status"}:
+                        touched.add(nid)
+                    continue
                 node["rev_updated"] = rev
                 node["decision"] = decision_id
                 if patch.actor == "user" and patch.revert_of is None:
@@ -250,9 +260,11 @@ class ProjectGraph:
             elif kind == "remove_edge":
                 self.edges.discard((res(op["src"]), op["kind"], res(op["dst"])))
 
-        # 같은 노드를 보는 다른 엔진의 산출물은 "다시 확인 필요"
+        # 같은 노드를 보는 다른 엔진의 산출물은 "다시 확인 필요" (정확 복원은 status 까지 그 시점 값이므로 퍼뜨리지 않는다)
         stale: set[str] = set()
-        deps = set(rm_deps)   # 지운 노드에 기대던 노드도 다시 확인 필요
+        deps = set(rm_deps) if not patch.restore else set()   # 지운 노드에 기대던 노드도 다시 확인 필요
+        if patch.restore:
+            touched = set()
         for nid in touched:
             if nid in self.nodes:
                 deps |= self.dependents(nid)
@@ -264,11 +276,15 @@ class ProjectGraph:
                 dn["status"] = "stale"
                 stale.add(dep)
 
+        before: dict[str, Any] = {"updated": before_upd, "removed": before_rm}
+        if patch.profile is not None:
+            before["profile"] = copy.deepcopy(self.profile)
+            self.profile = copy.deepcopy(patch.profile)
         self.events.append({
             "rev": rev, "time": datetime.now().isoformat(timespec="seconds"),
             "patch": res(patch.to_dict()), "decision": decision_id,
             "idmap": idmap, "created": created, "stale": sorted(stale),
-            "before": {"updated": before_upd, "removed": before_rm},
+            "before": before,
         })
         return idmap
 
@@ -346,7 +362,10 @@ def revert_patch(graph: ProjectGraph, rev: int, actor: str = "user", force: bool
     created = ev.get("created", [])
     later_fields = _later_changes(graph, rev)
     conflicts: list[str] = []
-    inv = Patch(actor=actor, base_rev=graph.rev, rationale=f"rev {rev} 되돌리기", revert_of=rev)
+    exact = bool(ev["patch"].get("restore"))   # 정확 복원을 되돌리면 그것도 정확 복원 (관리 필드까지 그대로)
+    inv = Patch(actor=actor, base_rev=graph.rev, rationale=f"rev {rev} 되돌리기", revert_of=rev, restore=exact)
+    if exact and "profile" in (ev.get("before") or {}):
+        inv.profile = copy.deepcopy(ev["before"]["profile"])
 
     if before is None and any(op["op"] in ("update_fields", "remove_node") for op in ops):
         conflicts.append("옛 형식 이벤트라 이전 값 기록이 없음 (고친 값·지운 노드는 되돌릴 수 없음)")
@@ -380,8 +399,9 @@ def revert_patch(graph: ProjectGraph, rev: int, actor: str = "user", force: bool
             if not force:
                 continue
         fields = copy.deepcopy(b["fields"])
-        fields["status"] = b["status"]
-        fields["locked_fields"] = list(b["locked_fields"])
+        if not exact:   # 정확 복원은 status·locked_fields 를 바꿨다면 이미 fields/absent 에 있다
+            fields["status"] = b["status"]
+            fields["locked_fields"] = list(b["locked_fields"])
         op: dict[str, Any] = {"op": "update_fields", "id": nid, "fields": fields}
         if b["absent"]:
             op["unset"] = list(b["absent"])
@@ -413,6 +433,44 @@ def revert_patch(graph: ProjectGraph, rev: int, actor: str = "user", force: bool
     if conflicts:
         inv.rationale += " (강제: " + "; ".join(conflicts) + ")"
     return inv
+
+
+def restore_patch(graph: ProjectGraph, snap: dict[str, Any], actor: str = "user",
+                  rationale: str = "") -> Patch:
+    """스냅샷(web/chatlog.snapshot_of: nodes·edges·profile·rev)의 설계 상태로 정확히 돌아가는 패치.
+
+    지금과의 차이만 담는다: 스냅샷에 없는 노드는 지우고, 지금 없는 노드는 같은 ID 로 다시 넣고, 다른 노드는
+    모든 필드(관리 필드·status·locked_fields 포함)를 스냅샷 값으로 — 없던 필드는 unset. 연결도 차이만.
+    Patch.restore 라서 반영할 때 rev·결정·잠금을 새로 찍지 않으므로, 반영 뒤 state_hash 가 그 시점과 같다.
+    ID 번호(_counters)는 되돌리지 않는다 (지운 노드의 번호를 다시 쓰지 않게).
+    """
+    want_nodes: dict[str, dict[str, Any]] = snap["nodes"]
+    want_edges = {tuple(e) for e in snap["edges"]}
+    rev = snap.get("rev")
+    p = Patch(actor=actor, base_rev=graph.rev, restore=True,
+              rationale=rationale or f"rev {rev} 시점으로 복원", profile=copy.deepcopy(snap.get("profile", {})))
+    gone = [nid for nid in graph.nodes if nid not in want_nodes]
+    back = [nid for nid in want_nodes if nid not in graph.nodes]
+    for s, k, d in sorted(graph.edges - want_edges):
+        if s not in gone and d not in gone:       # 지울 노드의 연결은 노드와 함께 지워진다
+            p.remove_edge(s, k, d)
+    for nid in gone:
+        p.remove_node(nid)
+    for nid in back:
+        p.add_node(copy.deepcopy(want_nodes[nid]))
+    for nid, want in want_nodes.items():
+        cur = graph.nodes.get(nid)
+        if cur is None or cur == want:
+            continue
+        fields = {k: copy.deepcopy(v) for k, v in want.items() if k not in cur or cur[k] != v}
+        op: dict[str, Any] = {"op": "update_fields", "id": nid, "fields": fields}
+        extra = sorted(k for k in cur if k not in want)
+        if extra:
+            op["unset"] = extra
+        p.ops.append(op)
+    for s, k, d in sorted(want_edges - graph.edges):
+        p.add_edge(s, k, d)
+    return p
 
 
 def iter_edges_of_kind(graph: ProjectGraph, kind: str) -> Iterable[tuple[str, str, str]]:

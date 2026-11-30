@@ -37,7 +37,8 @@ class WiringEngine(Engine):
 
     def execute(self, task: Task) -> RunResult:
         g = self.graph
-        insts = sorted((p for p in g.by_type("PartInstance")), key=lambda p: p["id"])
+        insts = sorted((p for p in g.by_type("PartInstance")
+                        if not (g.nodes.get(p.get("block") or "") or {}).get("excluded")), key=lambda p: p["id"])
         if not insts:
             return RunResult(self.code, "skipped", "부품이 아직 없습니다. E3 를 먼저 실행하세요.")
         self.read_view()

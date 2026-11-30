@@ -28,6 +28,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from ..runtime import PREVIEW
+
 from . import steps as step_svc
 from . import wiring
 
@@ -588,7 +590,7 @@ def lint(src: str, expect: list[str], bp: dict[str, Any], need_run_test: bool = 
 
 # ------------------------------------------------------------------ 컴파일 검사 (있을 때만)
 def compiler() -> str | None:
-    if os.environ.get("HWCOPILOT_FW_COMPILE", "auto") == "0":
+    if os.environ.get("HWCOPILOT_FW_COMPILE", "auto") == "0" or PREVIEW.get():   # 미리보기 중엔 컴파일하지 않는다
         return None
     for tool in ("arduino-cli", "pio"):
         if shutil.which(tool):
@@ -603,7 +605,8 @@ def compile_all(sketches: dict[str, dict[str, Any]], bp: dict[str, Any] | None) 
     for key, sk in sketches.items():
         if tool is None:
             out[key] = {"ok": None, "tool": None,
-                        "note": "컴파일 검사 못 함 (arduino-cli·PlatformIO 가 PATH 에 없음)" if bp else "보드 정보 없음"}
+                        "note": ("미리보기라 컴파일 검사 안 함" if PREVIEW.get() else
+                                 "컴파일 검사 못 함 (arduino-cli·PlatformIO 가 PATH 에 없음)") if bp else "보드 정보 없음"}
             continue
         sha = hashlib.sha256(json.dumps([tool, sk["files"]], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         if sha not in _COMPILE_CACHE:
