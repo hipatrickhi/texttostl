@@ -272,5 +272,16 @@ def test_budget_fits_without_change_and_reports_unfixable():
 def test_shipped_budget_fits_typical_generation():
     from hwcopilot.llm import plan_budget
     r = plan_budget()
-    assert r["fits"], r
-    assert r["calls"]["E15"]["effort"] == "high" and r["calls"]["E2"]["effort"] == "high"
+    assert r["fits"] and not r["over_budget"], r
+    assert r["calls"]["E15"]["effort"] == "high" and r["calls"]["E14"]["effort"] == "high"
+
+
+def test_budget_never_downgrades_safety():
+    """안전 위험 판단(E14)은 downgrade_order 에 넣어도, 시간이 모자라도 낮추지 않는다. 넘으면 over_budget."""
+    from hwcopilot.llm import plan_budget
+    cfg = _budget_cfg(downgrade_order=["E14", "E2"])
+    r = plan_budget({"E14": 5, "E2": 1}, cfg)          # 5×60 + 60 = 360 → E2 를 낮춰도 300+10+40 = 350 > 300
+    assert "E14" not in r["downgraded"] and r["calls"]["E14"]["effort"] == "high"
+    assert r["downgraded"] == ["E2"] and r["over_budget"] and not r["fits"]
+    shipped = plan_budget({"E14": 10})
+    assert shipped["calls"]["E14"]["effort"] == "high" and shipped["over_budget"]

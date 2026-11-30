@@ -79,7 +79,7 @@
     }
   },
   "budget": {
-    "_doc": "생성 한 번의 AI 시간 예산 (llm.plan_budget). expected_s 는 effort 별 호출 하나의 예상 시간 — 추정값이며 실제 API 로 잰 뒤(지시 3 완료 기준 5) 고친다. 예상 합 + reserve_s 가 budget_s 를 넘으면 downgrade_order 순서대로 downgrade 값으로 낮춘다 (가벼운 설명 호출부터, 설계 판단은 마지막).",
+    "_doc": "생성 한 번의 AI 시간 예산 (llm.plan_budget). expected_s 는 effort 별 호출 하나의 예상 시간 — 추정값이며 실제 API 로 잰 뒤(지시 3 완료 기준 5) 고친다. 예상 합 + reserve_s 가 budget_s 를 넘으면 downgrade_order 순서대로 downgrade 값으로 낮춘다 (가벼운 설명 호출부터, 설계 판단은 마지막). never_downgrade(안전 판단 E14)는 시간이 모자라도 낮추지 않는다 — 나머지를 다 낮춰도 넘으면 over_budget.",
     "budget_s": 300,
     "reserve_s": 40,
     "expected_s": {
@@ -99,12 +99,14 @@
       "E10",
       "E1",
       "E6.cad_params",
-      "E14",
       "E3.propose",
       "E2",
       "E6.cad_fix",
       "E6.cad_code",
       "E15"
+    ],
+    "never_downgrade": [
+      "E14"
     ],
     "typical_calls": {
       "E15": 1,

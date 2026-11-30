@@ -270,7 +270,9 @@ def plan_budget(active: dict[str, int] | None = None, settings: dict[str, Any] |
     settings = ai_settings() 와 같은 모양 (시험용). 호출 하나의 예상 시간 = budget.expected_s[effort] (timeout_s 를 넘지 않게).
     예상 합 + reserve_s(규칙 엔진·CAD 등 AI 밖 시간) 가 budget_s 를 넘으면 downgrade_order 순서대로
     effort 를 downgrade.effort(low) 로, timeout_s 를 downgrade.timeout_s 이하로 낮춘다.
-    돌려줌: {budget_s, reserve_s, total_s(낮춘 뒤 예상), before_s, worst_s(모든 호출이 timeout 까지), fits,
+    안전 판단(budget.never_downgrade, 기본 E14)은 downgrade_order 에 들어 있어도 낮추지 않는다 — 시간 때문에
+    안전 위험 판단을 얕게 만들지 않는다. 나머지를 다 낮춰도 넘으면 over_budget=True.
+    돌려줌: {budget_s, reserve_s, total_s(낮춘 뒤 예상), before_s, worst_s(모든 호출이 timeout 까지), fits, over_budget,
              downgraded:[키], calls:{키: {n, effort, timeout_s, expected_s}}}."""
     cfg = settings if settings is not None else ai_settings()
     b = cfg.get("budget") or {}
@@ -278,6 +280,7 @@ def plan_budget(active: dict[str, int] | None = None, settings: dict[str, Any] |
     exp = {"low": 10.0, "medium": 25.0, "high": 60.0, **(b.get("expected_s") or {})}
     low = {"effort": "low", "timeout_s": 45.0, **(b.get("downgrade") or {})}
     active = dict(active if active is not None else b.get("typical_calls") or {})
+    protected = set(b.get("never_downgrade", ["E14"])) | {"E14"}   # 안전 판단은 설정에서 빠져도 지킨다
 
     def resolve(key: str) -> dict[str, Any]:
         out = dict(cfg.get("default") or {})
@@ -304,7 +307,7 @@ def plan_budget(active: dict[str, int] | None = None, settings: dict[str, Any] |
         if total() + reserve <= limit:
             break
         c = calls.get(key)
-        if c is None:
+        if c is None or key in protected or key.split(".", 1)[0] in protected:
             continue
         new_t = min(c["timeout_s"], float(low["timeout_s"]))
         if min(float(exp.get(low["effort"], 25.0)), new_t) >= c["expected_s"]:
@@ -314,7 +317,8 @@ def plan_budget(active: dict[str, int] | None = None, settings: dict[str, Any] |
     after = total()
     return {"budget_s": limit, "reserve_s": reserve, "before_s": round(before, 1), "total_s": round(after, 1),
             "worst_s": round(sum(c["n"] * c["timeout_s"] for c in calls.values()), 1),
-            "fits": after + reserve <= limit, "downgraded": downgraded, "calls": calls}
+            "fits": after + reserve <= limit, "over_budget": after + reserve > limit, "downgraded": downgraded,
+            "calls": calls}
 
 
 REASONING_MAX = 600
