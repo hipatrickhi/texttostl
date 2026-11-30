@@ -101,3 +101,34 @@ def test_inferred_value_marks_calc_estimate():
     inferred_ids = {r["runtime"]["id"], r["speed"]["id"]}
     est = [c for ev in g.events for c in ev["patch"].get("calcs", []) if c.get("estimate")]
     assert any(inferred_ids & set(c.get("estimate_from", [])) for c in est)   # G-010: 추정 입력 -> 결과도 추정
+
+
+# ======================================================== E2: AI 블록 role 정규화
+from hwcopilot.engines.e2_architecture import norm_role  # noqa: E402
+
+
+def test_ai_role_normalized():
+    assert norm_role("Light Sensor") == "light_sensor"
+    assert norm_role(" motor-driver ") == "motor_driver"
+    assert norm_role("조도 센서") == ""   # 영문이 없으면 형식 검사에서 버려진다
+
+
+class E2OnlyLLM(E1OnlyLLM):
+    def json(self, *, log=None, **kw):
+        if kw.get("engine") != "E2":
+            return None
+        if log is not None:
+            log.append({"engine": "E2", "prompt": kw.get("prompt")})
+        return self.reply
+
+
+def test_ai_role_normalized_in_engine():
+    g = ProjectGraph("t")
+    reply = {"blocks": [{"role": "Light Sensor", "name": "조도 센서", "why": "밝기 측정"},
+                        {"role": "조도", "name": "x", "why": "y"},
+                        {"role": "Light-Sensor", "name": "중복", "why": "z"}]}
+    Orchestrator(g, E2OnlyLLM(reply)).start("밝기를 재는 로봇카", {"today": "2026-11-29"})
+    roles = [b["role"] for b in g.by_type("FunctionBlock")]
+    assert roles.count("light_sensor") == 1
+    kinds = sorted(e["kind"] for e in g.ai_log if e.get("engine") == "E2" and "kind" in e)
+    assert kinds == ["discarded", "overridden"]

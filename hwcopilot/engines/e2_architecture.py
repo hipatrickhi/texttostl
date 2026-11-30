@@ -18,6 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import domain
 from .base import Engine, RunResult, Task
 
@@ -65,6 +66,13 @@ def completeness(blocks: list[dict[str, Any]], pack_id: str | None) -> list[dict
         if not added:
             break
     return missing
+
+
+def norm_role(role: Any) -> str:
+    """AI 가 낸 role 을 snake_case 로: 소문자, 공백·하이픈 -> _, 그 밖의 문자 제거."""
+    s = re.sub(r"[\s\-]+", "_", str(role).strip().lower())
+    s = re.sub(r"[^a-z0-9_]", "", s)
+    return re.sub(r"_+", "_", s).strip("_")
 
 
 def block_links(roles: set[str]) -> list[dict[str, str]]:
@@ -134,12 +142,16 @@ class ArchitectureEngine(Engine):
             ai = self.tool("llm.blocks", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=_AI_SCHEMA,
                            engine=self.code, log=g.ai_log)
             for b in (ai or {}).get("blocks", []):
+                b = {**b, "role": norm_role(b["role"])}   # "Light Sensor" -> light_sensor
                 if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", b["role"]):  # 형식이 틀린 제안은 버린다
+                    record_discard(g.ai_log, self.code, b, "role 형식이 snake_case 가 아님")
                     continue
                 if b["role"] not in {x["role"] for x in planned}:
                     planned.append({"role": b["role"], "name": b["name"], "spec": {}, "satisfies": [],
                                     "origin": "ai_suggested", "why": b["why"], "verified": "ai_estimate"})
                     ai_used = True
+                else:
+                    record_discard(g.ai_log, self.code, b, "같은 role 블록이 이미 있음", kind="overridden")
 
         # 3) 완전성 규칙: 빠진 블록 자동 채움.
         # 전에 규칙으로 넣은 블록은 "있는 블록"으로 치지 않고 매번 다시 도출한다 — 그래야 그 사양(예: 인식 연산 등급)과
