@@ -67,7 +67,7 @@ def classify_intent(text: str, has_project: bool) -> str:
     if re.search(r"(바꿔|바꾸|변경|늘려|줄여|올려|낮춰|연기해|미뤄|늦춰|당겨|change|increase|decrease)", t):
         return "change_requirement"
     # "모터를 더 센 것으로", "덜 비싼 걸로 해 줘" 처럼 비교 표현 + "(으)로" 는 바꾸자는 말 ("왜 더 센 걸로 했어?" 는 질문)
-    if not re.search(r"(왜|why)", t) and re.search(r"(더|덜)\s*\S+\s*(것|거|걸|놈|모델|부품|제품)?\s*(으)?로", t):
+    if not re.search(r"(왜|why)", t) and re.search(r"(?:^|\s)(더|덜)\s+\S+\s*(것|거|걸|놈|모델|부품|제품)?\s*(으)?로", t):
         return "change_requirement"
     if t.endswith("?") or re.search(r"(왜|어떻게|뭐|무엇|how|why|what)", t):
         return "question"

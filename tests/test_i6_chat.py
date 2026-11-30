@@ -22,6 +22,8 @@ def test_classify_comparative_change():
     assert classify_intent("더 싼 걸로 해 줘", True) == "change_requirement"
     assert classify_intent("왜 더 센 걸로 했어?", True) == "question"
     assert classify_intent("왜 이 드라이버야?", True) == "question"
+    assert classify_intent("더위로 인해 센서가 멈췄어", True) != "change_requirement"   # "더" 가 단어 안에 있음
+    assert classify_intent("더미로 테스트", True) != "change_requirement"
 
 
 def test_handle_stronger_motor_not_answer():
