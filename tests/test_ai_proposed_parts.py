@@ -113,3 +113,31 @@ def test_e9_string_interfaces_no_crash():
     t = AssemblyEngine._test_for(AssemblyEngine.__new__(AssemblyEngine), {"interfaces": ["I2C"]}, "motion_sensor")
     assert t["name"] and t["expect"]
     assert AssemblyEngine._i2c_addr({"interfaces": ["I2C", {"kind": "I2C", "address": 0x29}]}) is not None
+
+
+# ── 1-G 화면 ────────────────────────────────────────────────────────────
+
+def test_adapter_ai_part_badge_fields():
+    from hwcopilot.site.adapter import to_design
+    g, _ = build()
+    inst = add_ai_part(g, key_specs=[{"key": "i_typ", "value": 20, "unit": "mA"}, {"key": "dpi", "value": 26000, "unit": ""}])
+    d = to_design(g, "PID1", "로봇카")
+    p = next(x for x in d["parts"] if x["id"] == inst["id"])
+    assert p["aiProposed"] is True and p["why"] == inst["why"]
+    assert p["query"] == "PAW3395 optical sensor module"
+    assert p["spec"].startswith("AI 제안 · 미검증") and "i_typ 20 mA" in p["spec"] and "dpi 26000" in p["spec"]
+    assert p["category"] == "센서"
+    # 카탈로그 부품에는 배지가 없다
+    assert not any(x.get("aiProposed") for x in d["parts"] if x["id"] != inst["id"])
+    # 블록 쪽 '직접 골라 주세요' 항목과 겹치지 않는다
+    assert not any(x["id"] == inst["block"] for x in d["parts"])
+
+
+def test_adapter_unlisted_block_when_no_ai_part():
+    from hwcopilot.site.adapter import to_design
+    g, _ = build()
+    inst = add_ai_part(g)
+    del g.nodes[inst["id"]]                 # AI 가 꺼져 있으면 PartInstance 가 없다
+    d = to_design(g, "PID1", "로봇카")
+    p = next(x for x in d["parts"] if x["id"] == inst["block"])
+    assert p["unlisted"] is True and "직접 골라 주세요" in p["spec"]
