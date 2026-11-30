@@ -59,6 +59,59 @@ def _mid(offer: dict[str, Any]) -> float:
     return sum(offer["price_krw"]) / 2
 
 
+def sizing_context(req: dict[str, Any], blocks: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """요구사항·블록 → 사이징 문맥 ctx (compat.evaluate 의 입력). 순수 함수 (설계자 도구도 씀)."""
+    ctx: dict[str, Any] = {"calcs": []}
+
+    def t(metric: str, default: Any = None) -> Any:
+        r = req.get(metric)
+        return r["target"] if r and isinstance(r["target"], (int, float)) else default
+
+    mass = t("mass", 1.0)
+    ctx["mass_kg"] = mass
+    ctx["runtime_min"] = t("runtime") or t("flight_time")
+    if "drive_motor" in blocks:
+        n = blocks["drive_motor"]["spec"].get("qty", 2)
+        d = sizing.drive_requirements(mass, t("speed", 0.3), t("incline", 0.0), n, DEFAULTS["wheel_d_mm"])
+        ctx["drive"] = d["value"]
+        ctx["calcs"].append({"fn": "calc.drive_requirements", "inputs": d["inputs"], "output": d["value"]})
+    if "servo" in blocks:
+        s = sizing.servo_requirements(t("payload", 0.05), t("reach", 200.0))
+        ctx["servo"] = s["value"]
+        ctx["calcs"].append({"fn": "calc.servo_requirements", "inputs": s["inputs"], "output": s["value"]})
+    if "bldc_motor" in blocks:
+        n = blocks["bldc_motor"]["spec"].get("qty", 4)
+        m = sizing.multirotor_requirements(mass, t("thrust_to_weight", 2.0), n)
+        ctx["thrust"] = m["value"]
+        ctx["calcs"].append({"fn": "calc.multirotor_requirements", "inputs": m["inputs"], "output": m["value"]})
+    return ctx
+
+
+def qty_for(role: str, blocks: dict[str, dict[str, Any]], derived: dict[str, Any]) -> int:
+    """역할의 개수. 드라이버·서보 전원은 계산(derived), ESC 는 모터 수를 따른다."""
+    if role == "motor_driver":
+        return derived.get("driver_qty", 1)
+    if role == "servo_power":
+        return derived.get("servo_power_qty", 1)
+    if role == "esc":
+        for r in ("bldc_motor", "thruster"):
+            if r in blocks:
+                return blocks[r]["spec"].get("qty", 1)
+    return int(blocks[role]["spec"].get("qty", 1))
+
+
+def build_selection(combo: dict[str, dict], blocks: dict[str, dict], ctx: dict[str, Any]) -> dict[str, dict]:
+    """{역할: 카탈로그 부품} → compat.evaluate 에 넣을 sel {역할: {part, qty}} (개수 보정 포함). 순수 함수."""
+    sel = {r: {"part": p, "qty": int(blocks[r]["spec"].get("qty", 1))} for r, p in combo.items()}
+    if "esc" in sel:
+        sel["esc"]["qty"] = qty_for("esc", blocks, {})
+    res = compat.evaluate(sel, ctx)
+    for r in ("motor_driver", "servo_power"):  # 개수가 계산에 따라 정해지는 역할
+        if r in sel:
+            sel[r]["qty"] = qty_for(r, blocks, res["derived"])
+    return sel
+
+
 class PartsEngine(Engine):
     code = "E3"
     name = "부품 추천"
@@ -70,30 +123,7 @@ class PartsEngine(Engine):
 
     # ------------------------------------------------------------------ 요구사항 → 사이징
     def _sizing(self, req: dict[str, Any], blocks: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        ctx: dict[str, Any] = {"calcs": []}
-
-        def t(metric: str, default: Any = None) -> Any:
-            r = req.get(metric)
-            return r["target"] if r and isinstance(r["target"], (int, float)) else default
-
-        mass = t("mass", 1.0)
-        ctx["mass_kg"] = mass
-        ctx["runtime_min"] = t("runtime") or t("flight_time")
-        if "drive_motor" in blocks:
-            n = blocks["drive_motor"]["spec"].get("qty", 2)
-            d = sizing.drive_requirements(mass, t("speed", 0.3), t("incline", 0.0), n, DEFAULTS["wheel_d_mm"])
-            ctx["drive"] = d["value"]
-            ctx["calcs"].append({"fn": "calc.drive_requirements", "inputs": d["inputs"], "output": d["value"]})
-        if "servo" in blocks:
-            s = sizing.servo_requirements(t("payload", 0.05), t("reach", 200.0))
-            ctx["servo"] = s["value"]
-            ctx["calcs"].append({"fn": "calc.servo_requirements", "inputs": s["inputs"], "output": s["value"]})
-        if "bldc_motor" in blocks:
-            n = blocks["bldc_motor"]["spec"].get("qty", 4)
-            m = sizing.multirotor_requirements(mass, t("thrust_to_weight", 2.0), n)
-            ctx["thrust"] = m["value"]
-            ctx["calcs"].append({"fn": "calc.multirotor_requirements", "inputs": m["inputs"], "output": m["value"]})
-        return ctx
+        return sizing_context(req, blocks)
 
     # ------------------------------------------------------------------ 후보 찾기 (조건 필터)
     def _candidates(self, blocks: dict[str, dict[str, Any]], domestic_only: bool,
@@ -139,25 +169,10 @@ class PartsEngine(Engine):
 
     @staticmethod
     def _qty(role: str, blocks: dict[str, dict[str, Any]], derived: dict[str, Any]) -> int:
-        if role == "motor_driver":
-            return derived.get("driver_qty", 1)
-        if role == "servo_power":
-            return derived.get("servo_power_qty", 1)
-        if role == "esc":
-            for r in ("bldc_motor", "thruster"):
-                if r in blocks:
-                    return blocks[r]["spec"].get("qty", 1)
-        return int(blocks[role]["spec"].get("qty", 1))
+        return qty_for(role, blocks, derived)
 
     def _build_sel(self, combo: dict[str, dict], blocks: dict[str, dict]) -> dict[str, dict]:
-        sel = {r: {"part": p, "qty": int(blocks[r]["spec"].get("qty", 1))} for r, p in combo.items()}
-        if "esc" in sel:
-            sel["esc"]["qty"] = self._qty("esc", blocks, {})
-        res = compat.evaluate(sel, self._ctx)
-        for r in ("motor_driver", "servo_power"):  # 개수가 계산에 따라 정해지는 역할
-            if r in sel:
-                sel[r]["qty"] = self._qty(r, blocks, res["derived"])
-        return sel
+        return build_selection(combo, blocks, self._ctx)
 
     def _cost(self, sel: dict[str, dict], domestic_only: bool, which: int | None = None) -> float:
         total = 0.0
