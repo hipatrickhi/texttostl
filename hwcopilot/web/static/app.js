@@ -311,7 +311,7 @@ const PANELS = {
   parts() {
     const b = V.status.bom;
     const bom = b.rows.map((r) => h("tr", {}, h("td", { text: r.id }), h("td", { text: r.name }), h("td", { text: `×${r.qty}` }),
-      h("td", { text: won(r.price_krw) }), h("td", { text: r.domestic ? "국내" : `해외 ${r.lead_days ?? "?"}일` }), h("td", {}, vbadge(r.verified))));
+      h("td", { text: won(r.price_krw) }), h("td", { text: r.domestic === true ? "국내" : r.domestic === false ? `해외 ${r.lead_days ?? "?"}일` : "판매처 미정" }), h("td", {}, vbadge(r.verified))));
     const instByBlock = Object.fromEntries(V.parts.map((p) => [p.block, p]));
     const specs = V.specs.map((s) => {
       const inst = instByBlock[s.block];

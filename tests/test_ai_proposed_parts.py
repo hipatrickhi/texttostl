@@ -74,3 +74,42 @@ def test_wiring_skips_ai_part_without_pins():
                 and str(i["rule_id"]).startswith(("E5", "ERC"))]
     assert n_before and len(g.by_type("Net")) >= n_before
     assert not [i for i in wiring.erc(g) if i["severity"] == "error" and inst["id"] in i["targets"]]
+
+
+# ── 1-C 하류 엔진 ────────────────────────────────────────────────────────
+
+def _make_ai(g: ProjectGraph, role: str) -> dict[str, Any]:
+    """카탈로그 부품 하나를 AI 제안 부품으로 바꾼다 (외형·판매처·사본 없음)."""
+    inst = next(p for p in g.by_type("PartInstance") if p["role"] == role)
+    for k in ("snapshot", "tier", "data_grade", "kind"):
+        inst.pop(k, None)
+    inst.update(catalog_id=None, origin="ai_proposed", verified="ai_estimate", offer=None, mech={},
+                key_specs=[], pins=[], why="AI 가 고른 차체", search_query="robot car chassis kit")
+    return inst
+
+
+def test_ai_chassis_without_envelope_still_gets_plate():
+    from hwcopilot.engines.e6_cad import CadEngine
+    g, _ = build()
+    _make_ai(g, "chassis")
+    res = CadEngine(g).run(Task("recheck"))
+    assert res.status != "failed", res.message
+    assert "구매 부품" not in (res.message or "")
+    assert any(c.get("template") == "base_plate" or "base_plate" in str(c.get("key", "")) for c in g.by_type("CustomPart"))
+
+
+def test_e8_ai_part_buy_plan_label():
+    from hwcopilot.engines.e8_manufacturing import ManufacturingEngine
+    plan = ManufacturingEngine._buy_plan({"id": "PRT-090", "qty": 2, "origin": "ai_proposed", "offer": None})
+    assert plan["why"].startswith("AI 제안 · 판매처 미정") and plan["cost_est"] is None
+    assert plan["verified"] == "ai_estimate"
+    g, o = build()
+    inst = add_ai_part(g)
+    assert next(r for r in o.bom()["rows"] if r["id"] == inst["id"])["origin"] == "ai_proposed"
+
+
+def test_e9_string_interfaces_no_crash():
+    from hwcopilot.engines.e9_assembly import AssemblyEngine
+    t = AssemblyEngine._test_for(AssemblyEngine.__new__(AssemblyEngine), {"interfaces": ["I2C"]}, "motion_sensor")
+    assert t["name"] and t["expect"]
+    assert AssemblyEngine._i2c_addr({"interfaces": ["I2C", {"kind": "I2C", "address": 0x29}]}) is not None
