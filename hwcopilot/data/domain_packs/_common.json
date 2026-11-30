@@ -9,13 +9,13 @@
      "when_keywords": ["릴레이", "솔레노이드", "펌프", "relay", "solenoid", "pump", "전자석"]}
   ],
   "questions": [
-    {"key": "budget_krw", "text": "예산은 얼마인가요? (원)", "parse": "money"},
+    {"key": "budget_krw", "text": "예산은 얼마인가요? (원)", "parse": "money", "recommend": 100000},
     {"key": "deadline", "text": "작동하는 시제품이 언제까지 필요한가요? (예: 2026-12-20)", "parse": "date"},
-    {"key": "equipment", "text": "쓸 수 있는 장비를 골라 주세요: 3D 프린터(FDM/SLA), 레이저 커터, 납땜 인두, 멀티미터", "parse": "list"},
-    {"key": "environment", "text": "어디서 사용하나요? (실내 책상 / 실외 / 물속 / 공중)", "parse": "text"},
-    {"key": "size_mm", "text": "크기 제한이 있나요? (가로×세로×높이 mm, 없으면 '없음')", "parse": "size"},
-    {"key": "runtime_min", "text": "한 번 충전으로 몇 분 동안 동작해야 하나요?", "parse": "number"},
-    {"key": "skill", "text": "제작 경험은 어느 정도인가요? (처음 / 아두이노 경험 있음 / 납땜·CAD 가능)", "parse": "text"}
+    {"key": "equipment", "text": "쓸 수 있는 장비를 골라 주세요: 3D 프린터(FDM/SLA), 레이저 커터, 납땜 인두, 멀티미터", "parse": "list", "recommend": ["soldering", "multimeter"]},
+    {"key": "environment", "text": "어디서 사용하나요? (실내 책상 / 실외 / 물속 / 공중)", "parse": "text", "recommend": "실내 책상"},
+    {"key": "size_mm", "text": "크기 제한이 있나요? (가로×세로×높이 mm, 없으면 '없음')", "parse": "size", "recommend": "없음"},
+    {"key": "runtime_min", "text": "한 번 충전으로 몇 분 동안 동작해야 하나요?", "parse": "number", "recommend": 30},
+    {"key": "skill", "text": "제작 경험은 어느 정도인가요? (처음 / 아두이노 경험 있음 / 납땜·CAD 가능)", "parse": "text", "recommend": "처음"}
   ],
   "completeness_rules": [
     {"id": "CMP-001", "if_any_role": ["drive_motor"], "require_role": "motor_driver",

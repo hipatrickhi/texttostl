@@ -514,3 +514,68 @@ def test_chat_error_text_is_generic(datadir, monkeypatch):
     monkeypatch.setattr(chat_mod, "turn", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("secret /path sk-ant-xyz")))
     last = _lines(_client(server).post(f"/api/designs/projects/{pid}/chat", json={"message": "왜?"}))[-1]
     assert last["type"] == "error" and "secret" not in last["text"] and "sk-ant" not in last["text"]
+
+
+# ---------------------------------------------------------------- 6-H 질문 규칙 (규칙마다 통과·위반)
+from hwcopilot.agent import ask  # noqa: E402
+
+
+def _ask_until_none(state, reply="15만원"):
+    keys = []
+    for _ in range(10):
+        q = ask.next_question(state)
+        if q is None:
+            break
+        keys.append(q["key"])
+        ask.answer(state, reply)
+    return keys
+
+
+def test_ask_max3():
+    s = ask.new_state()
+    keys = _ask_until_none(s)
+    assert len(keys) == 3 == ask.rules()["max_before_draft"]           # 통과: 정확히 3개에서 멈춤
+    assert keys == ["budget_krw", "deadline", "environment"]            # 우선순위 순
+    assert ask.next_question(s) is None                                 # 위반 시도: 4번째는 나오지 않음
+
+
+def test_ask_one_at_a_time():
+    s = ask.new_state()
+    q1 = ask.next_question(s)
+    q2 = ask.next_question(s)                                           # 답하기 전에 다시 물어도
+    assert isinstance(q1, dict) and q1 == q2 and s["asked"] == [q1["key"]]   # 새 질문이 쌓이지 않음
+    ask.answer(s, "10만원")
+    assert ask.next_question(s)["key"] != q1["key"]
+
+
+def test_ask_dont_know_uses_recommend():
+    s = ask.new_state()
+    q = ask.next_question(s)
+    got = ask.answer(s, "잘 모르겠어요")
+    assert got["assumed"] and got["value"] == q["recommend"] == 100000
+    assert s["answers"]["budget_krw"] == 100000 and "추천값" in s["assumptions"][0]
+    q2 = ask.next_question(s)
+    got2 = ask.answer(s, "2026-12-20")                                 # 위반 쪽: 보통 답은 추정이 아님
+    assert q2["key"] == "deadline" and not got2["assumed"] and got2["value"] == "2026-12-20"
+    s3 = ask.new_state()
+    s3["pending"] = "deadline"                                          # 추천값이 없는 질문은 지어내지 않음
+    assert not ask.answer(s3, "모르겠어")["assumed"]
+
+
+def test_ask_just_build_zero():
+    s = ask.new_state()
+    assert ask.next_question(s, message="그냥 만들어 줘") is None and s["asked"] == []
+    assert ask.next_question(s) is None                                 # 이후에도 묻지 않음
+    s2 = ask.new_state()
+    ask.next_question(s2)
+    ask.answer(s2, "질문 없이 바로 만들어")                             # 답 대신 말해도 멈춘다
+    assert ask.next_question(s2) is None and len(s2["asked"]) == 1
+    assert ask.next_question(ask.new_state(), message="라인 따라가는 차 만들래") is not None   # 위반 쪽
+
+
+def test_ask_skips_decided():
+    s = ask.new_state()
+    q = ask.next_question(s, decisions={"budget_krw": 50000, "deadline": "2026-12-01"})
+    assert q["key"] == "environment"
+    s2 = ask.new_state()
+    assert ask.next_question(s2, candidates=["skill", "size_mm"])["key"] == "skill"   # 열린 질문 안에서만

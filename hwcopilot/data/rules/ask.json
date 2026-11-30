@@ -1,0 +1,9 @@
+{
+  "_about": "대화 질문 규칙 (agent/ask.py). 설계 초안을 만들기 전에 사용자에게 묻는 질문을 거른다. E1 의 질문 목록(최대 7개)은 그대로 두고, 대화에서 실제로 물을 것만 고른다.",
+  "max_before_draft": 3,
+  "one_at_a_time": true,
+  "priority": ["budget_krw", "deadline", "environment", "skill", "equipment", "runtime_min", "size_mm"],
+  "dont_know_patterns": ["모르겠", "몰라", "모름", "글쎄", "아무거나", "추천해", "추천 해", "알아서", "상관없", "don't know", "dont know", "not sure", "idk"],
+  "just_build_patterns": ["그냥 만들어", "그냥 만들어줘", "바로 만들어", "질문 없이", "묻지 말고", "알아서 만들어", "just build", "just make"],
+  "assumption_text": "{question} → 모르겠다고 하셔서 추천값 '{value}' 으로 정했어요. 나중에 바꿀 수 있어요."
+}
