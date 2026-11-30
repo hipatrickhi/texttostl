@@ -15,6 +15,7 @@ AI 는 쓰지 않는다 (요약도 규칙으로). 문서 내용은 services/docs
 """
 from __future__ import annotations
 
+from ..ai_discard import calls as ai_calls
 from ..services import docs
 from .base import Engine, RunResult, Task
 
@@ -31,7 +32,7 @@ class DocsEngine(Engine):
         auto = [c for c in items if c["done"] is not None]
         done = sum(1 for c in auto if c["done"])
         todo = [c["text"] for c in auto if not c["done"]]
-        msg = (f"문서 {len(files)}개 준비 (연구일지 {len(docs.log_entries(g))}항목, AI 호출 {len(g.ai_log)}회) — "
+        msg = (f"문서 {len(files)}개 준비 (연구일지 {len(docs.log_entries(g))}항목, AI 호출 {len(ai_calls(g.ai_log))}회) — "
                f"체크리스트 자동 판정 {done}/{len(auto)}")
         if todo:
             msg += " · 남은 것: " + "; ".join(todo[:3])

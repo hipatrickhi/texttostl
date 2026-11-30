@@ -22,6 +22,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from ..ai_discard import calls as ai_calls
 from ..graph.store import ProjectGraph
 from . import safety
 
@@ -180,7 +181,7 @@ def _ai_nodes(graph: ProjectGraph) -> list[dict[str, Any]]:
 def ai_usage(graph: ProjectGraph) -> dict[str, Any]:
     t = table()
     acts, agents = [], {}
-    for i, e in enumerate(graph.ai_log, 1):
+    for i, e in enumerate(ai_calls(graph.ai_log), 1):
         model = e.get("model", "?")
         agents[model] = {"id": model, "type": "SoftwareAgent", "via": "하드웨어 AI 코파일럿"}
         acts.append({"id": f"ai-{i:03d}", "time": e.get("time"), "engine": e.get("engine"),
@@ -191,6 +192,7 @@ def ai_usage(graph: ProjectGraph) -> dict[str, Any]:
     rej = [r for r in graph.rejections if r.get("ai_generated")]
     return {"project": graph.name, "agents": sorted(agents.values(), key=lambda a: a["id"]), "activities": acts,
             "entities": _ai_nodes(graph),
+            "ai_discarded": [e for e in graph.ai_log if e.get("kind") in ("discarded", "overridden")],
             "ai_proposals_rejected": {"count": len(rej), "rules": sorted({x for r in rej for x in r.get("rules", [])})},
             "estimates": sorted(n["id"] for n in graph.nodes.values() if n.get("verified") == "ai_estimate"),
             "rules": t["ai_rules"], "rules_note": t["ai_rules_note"],
@@ -265,7 +267,7 @@ def _auto(graph: ProjectGraph, key: str) -> tuple[bool | None, str]:
         return not s["blocked"] and not s["pending_confirm"], \
             f"차단 {len(s['blocked'])}, 확인 대기 {len(s['pending_confirm'])}, 확인됨 {len(s['confirmed'])}"
     if key == "ai_disclosure":
-        n = len(graph.ai_log)
+        n = len(ai_calls(graph.ai_log))
         return True, (f"AI 호출 {n}회 기록 (ai_usage.md)" if n else "AI 사용 없음 — 내역서에 '사용하지 않음' 명시")
     if key == "independence":
         n = sum(1 for e in log_entries(graph) if e["student"])
