@@ -124,13 +124,14 @@ class AssemblyEngine(Engine):
 
         # 1) 주문 (해외 조달 품목이 먼저: 결제 후 취소 불가, 오래 걸림)
         buy = [plans.get(p["id"]) or {"part": p["id"], "domestic": None, "lead_days": None} for p in parts]
+        qty_of = {p["id"]: p["qty"] for p in parts}
         orders = []
         for label, grp in (("overseas", [b for b in buy if b.get("domestic") is False]),
                            ("domestic", [b for b in buy if b.get("domestic") is not False])):
             if not grp:
                 continue
             lead = max((b.get("lead_days") or 0) for b in grp)
-            names = "; ".join(f"{name_of[b['part']]} ×{next(p['qty'] for p in parts if p['id'] == b['part'])}" for b in grp)
+            names = "; ".join(f"{name_of[b['part']]} ×{qty_of[b['part']]}" for b in grp)
             add(f"order:{label}", "order", "order",
                 ("해외 조달 부품 주문 (결제 후 취소·반품 불가, 가장 먼저): " if label == "overseas" else "부품 주문: ") + names,
                 f"주문 완료 · 도착 예정 {lead or '?'}일 이내", {"method": "confirm", "by": "user"},
@@ -259,10 +260,13 @@ class AssemblyEngine(Engine):
                 refs=[a, b], hazards=role_h(a) + role_h(b) + (role_h(m["on"]) if m.get("on") else []), after=after, minutes=T["minutes"]["close" if is_lid else "assemble"],
                 figure=fig, fastener=m.get("fastener"), seq=depth.get(ck, 1) * 10)
             (lids if is_lid else battery if role_of.get(a) == "power_source" else asm_keys).append(key)
+        mate_of = {}
+        for x in mates:   # 같은 키면 앞의 것 (예전 next() 와 같음)
+            mate_of.setdefault(f"asm:{x['a']}#{x['a_unit']}", x)
         for key in list(S):  # 자식은 부모가 고정된 다음 (체결은 고정 대상 다음)
             if not key.startswith("asm:") or key == "asm:pending":
                 continue
-            m = next(x for x in mates if f"asm:{x['a']}#{x['a_unit']}" == key)
+            m = mate_of[key]
             parent = asm_of.get((m["b"], m["b_unit"]))
             on = asm_of.get((m["on"], m["a_unit"])) if m.get("on") else None
             if self._through(m) and parent:   # 부모를 고정하는 볼트가 이 부품까지 관통: 이 부품을 먼저 대고 있어야 함

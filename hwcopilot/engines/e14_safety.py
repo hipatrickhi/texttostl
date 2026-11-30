@@ -24,6 +24,7 @@ E14 가 덮어쓰지 않는다. 차단 항목은 확인으로 풀 수 없다.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -33,6 +34,9 @@ from .base import Engine, RunResult, Task
 
 _AI_SYSTEM = ("너는 학생 하드웨어 프로젝트의 안전 검토 보조다. 주어진 설명과 부품 목록에서, 아직 찾지 못한 위험을 "
               "주어진 위험 이름 목록 안에서만 고른다. 확실하지 않으면 고르지 않는다. 숫자나 규정을 지어내지 않는다.")
+# 같은 입력(설명·부품·남은 위험 목록)에 대한 AI 답은 같은 LLM 연결 안에서 다시 묻지 않는다. E14 는 매 실행 끝에 돌아
+# 한 번의 사용자 요청에도 여러 번 실행되는데, 입력이 같으면 AI 호출(비용)만 늘고 결과는 같아야 한다.
+_AI_CACHE_MAX = 64
 
 
 class SafetyEngine(Engine):
@@ -156,8 +160,18 @@ class SafetyEngine(Engine):
                       "properties": {"hazard": {"type": "string", "enum": choices}, "reason": {"type": "string"}}}}}}
         prompt = json.dumps({"설명": brief, "부품": parts,
                              "고를 수 있는 위험": {h: tab["hazards"][h]["title"] for h in choices}}, ensure_ascii=False)
-        ai = self.tool("llm.hazards", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=schema,
-                       engine=self.code, log=g.ai_log)
+        ck = hashlib.sha256(json.dumps([_AI_SYSTEM, prompt, schema], ensure_ascii=False, sort_keys=True)
+                            .encode("utf-8")).hexdigest()
+        cache = self.llm.__dict__.setdefault("_e14_hazard_cache", {})
+        if ck in cache:
+            ai = cache[ck]
+        else:
+            ai = self.tool("llm.hazards", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=schema,
+                           engine=self.code, log=g.ai_log)
+            if ai is not None:   # 실패한 호출은 저장하지 않는다 (다음 실행에서 다시 시도)
+                if len(cache) >= _AI_CACHE_MAX:
+                    cache.pop(next(iter(cache)))
+                cache[ck] = ai
         out = []
         for x in (ai or {}).get("hazards", []):
             hid = x.get("hazard")

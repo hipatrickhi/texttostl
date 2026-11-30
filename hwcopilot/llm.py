@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import time
@@ -52,6 +53,21 @@ load_env_file()
 # 다르게 부르면 HWCOPILOT_AI_MODEL 로 바꾼다. SDK 가 ANTHROPIC_BASE_URL 을 스스로 읽는다.
 MODEL = os.environ.get("HWCOPILOT_AI_MODEL") or DEFAULT_MODEL
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+_LOG = logging.getLogger("hwcopilot.llm")
+
+# ai_log 항목의 error 코드 (예외 메시지가 아닌 고정 어휘). kind 칸이 없는 항목 = 실제 API 호출 1회.
+ERR_REFUSAL = "refusal"       # stop_reason == "refusal"
+ERR_BAD_JSON = "bad_json"     # 응답을 JSON 으로 읽지 못함
+ERR_TRUNCATED = "truncated"   # stop_reason == "max_tokens" (응답이 잘림)
+
+# AI 가 꺼진 이유: 공개 응답(/api/meta, 화면)에는 이 고정 코드·문장만 싣는다. 예외 원문은 서버 로그에만.
+REASONS = {
+    "off_flag": "AI 꺼짐 (HWCOPILOT_USE_AI=1 이 아님)",
+    "no_package": "anthropic 패키지가 없음 (pip install anthropic)",
+    "no_key": "API 키가 없음 (.env 또는 환경변수 ANTHROPIC_API_KEY)",
+    "bad_key": "Anthropic 키(sk-ant-)가 아님 — 게이트웨이 주소 ANTHROPIC_BASE_URL 이 필요합니다 (키를 보내지 않았습니다)",
+    "client_error": "AI 클라이언트를 만들지 못함 (자세한 내용은 서버 로그)",
+}
 
 
 class LLM:
@@ -60,35 +76,43 @@ class LLM:
             enabled = os.environ.get("HWCOPILOT_USE_AI") == "1"
         self.enabled = enabled
         self._client = None
-        self.reason = "" if enabled else "AI 꺼짐 (HWCOPILOT_USE_AI=1 이 아님)"
+        self.reason_code = "" if enabled else "off_flag"
         if self.enabled:
             try:
                 import anthropic
             except ImportError:
-                self.enabled, self.reason = False, "anthropic 패키지가 없음 (pip install anthropic)"
+                self._off("no_package")
                 return
             key = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN") or ""
             if not (key or os.environ.get("ANTHROPIC_PROFILE") or _has_cli_profile()):
-                self.enabled, self.reason = False, "API 키가 없음 (.env 또는 환경변수 ANTHROPIC_API_KEY)"
+                self._off("no_key")
                 return
             if key and not key.startswith("sk-ant-") and not os.environ.get("ANTHROPIC_BASE_URL"):
                 # Anthropic 키가 아닌데 주소가 기본값이면 키를 엉뚱한 서버(api.anthropic.com)로 보내게 된다
-                self.enabled, self.reason = False, ("Anthropic 키(sk-ant-)가 아님 — 게이트웨이 주소 ANTHROPIC_BASE_URL 이 "
-                                                    "필요합니다 (키를 보내지 않았습니다)")
+                self._off("bad_key")
                 return
             try:
                 self._client = anthropic.Anthropic()
             except Exception as e:  # noqa: BLE001 - 인증 설정이 깨졌으면 규칙 기반으로
-                self.enabled, self.reason = False, f"클라이언트를 만들지 못함: {e}"
+                _LOG.warning("AI 클라이언트를 만들지 못함: %s", e)   # 원문은 서버 로그에만
+                self._off("client_error")
         # 서버 측 거절 대체(fallbacks)는 Claude API 기능이라 게이트웨이가 모르면 400 → 한 번 빼고 다시 보낸다
         self._server_fallback = True
+
+    def _off(self, code: str) -> None:
+        self.enabled, self.reason_code = False, code
+
+    @property
+    def reason(self) -> str:
+        """꺼진 이유 (고정 문장). 켜져 있으면 빈 문자열."""
+        return REASONS.get(self.reason_code, "")
 
     def available(self) -> bool:
         return self.enabled and self._client is not None
 
     def status(self) -> str:
         via = os.environ.get("ANTHROPIC_BASE_URL")
-        return (f"켜짐 (모델 {MODEL}" + (f", 게이트웨이 {via}" if via else "") + ")") if self.available() else self.reason
+        return (f"켜짐 (모델 {MODEL}" + (", 게이트웨이 사용" if via else "") + ")") if self.available() else self.reason
 
     def _create(self, **params: Any) -> Any:
         """beta.messages.create. 게이트웨이가 400 을 내면 fallbacks·beta 를 빼고 한 번 더 보낸다(400 은 과금 안 됨).
@@ -142,15 +166,18 @@ class LLM:
         entry["stop_reason"] = resp.stop_reason
         _served_by(entry, resp)
         if resp.stop_reason == "refusal":
+            entry["error"] = ERR_REFUSAL
             _append(log, entry)
             return None
         text = "".join(b.text for b in resp.content if b.type == "text")
         entry["response"] = text
-        _append(log, entry)
         try:
-            return json.loads(text)
+            out = json.loads(text)
         except json.JSONDecodeError:
-            return None
+            entry["error"] = ERR_BAD_JSON
+            out = None
+        _append(log, entry)
+        return out
 
     def run_tools(self, **kwargs: Any) -> dict[str, Any] | None:
         """도구를 쓰며 생각한 뒤 구조화 출력 하나. 실패면 None. 본문은 llm_tools.run_tools."""
@@ -189,6 +216,7 @@ class LLM:
         entry["stop_reason"] = resp.stop_reason
         _served_by(entry, resp)
         if resp.stop_reason == "refusal":
+            entry["error"] = ERR_REFUSAL
             _append(log, entry)
             return None
         text_parts, cites = [], []
@@ -203,6 +231,49 @@ class LLM:
         entry["n_citations"] = len(cites)
         _append(log, entry)
         return {"text": "".join(text_parts), "citations": cites}
+
+
+def ai_summary(llm: LLM | None = None) -> dict[str, Any]:
+    """배포의 AI 상태 요약 (/api/meta). 키·주소·예외 원문은 담지 않는다."""
+    import importlib.util
+    llm = llm or LLM()
+    on = llm.available()
+    return {
+        "ai": "on" if on else "off",
+        "reason_code": None if on else (llm.reason_code or "client_error"),
+        "gateway": bool(os.environ.get("ANTHROPIC_BASE_URL")),
+        "features": {"ai_3d": os.environ.get("HWCOPILOT_AI_3D") == "1",
+                     "ai_cad": os.environ.get("HWCOPILOT_AI_CAD") == "1",
+                     "build123d": importlib.util.find_spec("build123d") is not None},
+    }
+
+
+def entry_outcome(entry: dict[str, Any]) -> str | None:
+    """ai_log 항목 하나의 결과: ok / failed / discarded, 또는 세지 않음(None).
+    kind 칸이 없는 항목 = 실제 API 호출 1회 → 답을 받았으면 ok, 오류·거절·해석 실패면 failed.
+    kind 가 있는 기록: discarded → discarded, cached(이전 성공 답을 다시 씀) → ok, 나머지(tool_turn·overridden 등) → None."""
+    kind = entry.get("kind")
+    if kind == "discarded":
+        return "discarded"
+    if kind == "cached":
+        return "ok"
+    if kind:
+        return None
+    if entry.get("error") or entry.get("stop_reason") == "refusal" or "response" not in entry:
+        return "failed"
+    return "ok"
+
+
+def ai_usage(log: list[dict[str, Any]] | None) -> dict[str, dict[str, int]]:
+    """엔진별 AI 호출 통계 {engine: {ok, failed, discarded}} (ai_log 순서대로). 세지 않는 기록만 있는 엔진은 빠진다."""
+    out: dict[str, dict[str, int]] = {}
+    for e in log or []:
+        outcome = entry_outcome(e)
+        if outcome is None:
+            continue
+        c = out.setdefault(str(e.get("engine") or "?"), {"ok": 0, "failed": 0, "discarded": 0})
+        c[outcome] += 1
+    return out
 
 
 def _append(log: list[dict[str, Any]] | None, entry: dict[str, Any]) -> None:
@@ -269,8 +340,8 @@ def _main(argv: list[str]) -> int:
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
         v = os.environ.get(name, "")
         if v or name == "ANTHROPIC_API_KEY":
-            print(f"{name}: {'설정됨 (' + v[:5] + '…, ' + str(len(v)) + '자)' if v else '(없음)'}")
-    print(f"ANTHROPIC_BASE_URL: {os.environ.get('ANTHROPIC_BASE_URL') or '(기본: api.anthropic.com)'}")
+            print(f"{name}: {'설정됨' if v else '(없음)'}")   # 키 값은 일부도 찍지 않는다
+    print(f"게이트웨이 사용: {'예' if os.environ.get('ANTHROPIC_BASE_URL') else '아니오'}")
     print(f"상태: {llm.status()}")
     if "--ping" not in argv:
         return 0 if llm.available() else 1

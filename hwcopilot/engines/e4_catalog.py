@@ -57,6 +57,9 @@ class CatalogEngine(Engine):
 
         n_ev = 0
         affiliate = False
+        # 카탈로그 조회는 묶어서 도구 호출 한 번 (부품이 많아도 12회 상한을 넘지 않게 — 예전에는 6개 넘으면 세지 않았다)
+        found = self.tool("catalog.get", lambda: {i["id"]: catalog.get(i["catalog_id"]) for i in insts
+                                                   if i.get("catalog_id")}) if insts else {}
         for inst in insts:
             pid = inst["id"]
             if inst.get("origin") == "ai_proposed" or not inst.get("catalog_id"):
@@ -64,7 +67,7 @@ class CatalogEngine(Engine):
                 issue("E4-AI-PROPOSED", "warning", [pid],
                       f"{inst['name']}: AI 제안 · 미검증 부품입니다. 데이터시트로 수치를 확인한 뒤 카탈로그에 추가하세요.")
                 continue
-            part = self.tool("catalog.get", catalog.get, inst["catalog_id"]) if len(insts) <= 6 else catalog.get(inst["catalog_id"])
+            part = found[pid]
             if part is None:
                 issue("E4-ID-MISSING", "error", [pid], f"{inst['name']}: 카탈로그에 없는 부품 ID {inst['catalog_id']}")
                 continue

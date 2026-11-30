@@ -64,6 +64,9 @@ docker run -p 8000:8000 -v hwcopilot-data:/data hwcopilot
 | `ANTHROPIC_BASE_URL` | — | AI 게이트웨이 주소 (예: BAZE `https://api.baze.co/v1/gateway/claude`). **비밀 값**으로 |
 | `ANTHROPIC_AUTH_TOKEN` | — | 게이트웨이 키 (Bearer). **비밀 값**으로 넣고 파일·코드에 쓰지 마세요. 이때 `ANTHROPIC_API_KEY` 는 비워 둠 |
 | `ANTHROPIC_API_KEY` | — | 게이트웨이 없이 Anthropic 에 직접 붙일 때만 (`sk-ant-…`). **비밀 값** |
+| `HWCOPILOT_AI_MODEL` | `claude-opus-5-5` | 게이트웨이가 모델 이름을 다르게 부를 때만 바꿈 |
+| `HWCOPILOT_AI_3D` | `0` | `1` 이면 Claude 가 3D 개념 모델을 그림 (설계 판단의 AI 사용으로는 세지 않음) |
+| `HWCOPILOT_AI_CAD` | `0` | `1` 이면 Claude 가 build123d 코드로 전용 부품 설계 (build123d 필요) |
 | `HWCOPILOT_FRONTEND_DIST` | Docker: `/app/frontend/dist` | formlab 빌드 결과 폴더 |
 | `HWCOPILOT_CREATE_PER_HOUR` | `20` | IP 하나가 한 시간에 만들 수 있는 프로젝트 수 (formlab 설계 생성도 같은 값, 카운터는 따로) |
 | `HWCOPILOT_POST_PER_MIN` | `60` | IP 하나의 분당 변경 요청 수 |
@@ -76,6 +79,33 @@ docker run -p 8000:8000 -v hwcopilot-data:/data hwcopilot
   (`render.yaml` 에 자리가 있음, 값은 저장소에 넣지 않음).
 - 요청 제한(위 두 값)을 낮게 두고, 사용량을 지켜본 뒤 늘리세요.
 - 모든 AI 호출은 프로젝트의 AI 사용 내역서(문서 탭)에 남습니다.
+
+### AI 가 실제로 켜져 있는지 확인하기 (Vercel·Render 공통)
+
+환경변수 점검표 (값은 여기에 쓰지 말고 대시보드의 비밀 값으로만 넣습니다):
+
+| 확인 | 이름 | 필요한 경우 |
+|---|---|---|
+| ☐ | `HWCOPILOT_USE_AI` = `1` | 항상 (없으면 AI 꺼짐) |
+| ☐ | `ANTHROPIC_API_KEY` | Anthropic 에 직접 붙일 때 (`sk-ant-…`) |
+| ☐ | `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` | 게이트웨이를 거칠 때 (이때 `ANTHROPIC_API_KEY` 는 비움) |
+| ☐ | `HWCOPILOT_AI_3D` = `1` | 선택: Claude 가 3D 개념 모델을 그림 |
+| ☐ | `HWCOPILOT_AI_CAD` = `1` | 선택: Claude 가 build123d 코드로 전용 부품 설계 |
+
+Vercel 에서는 환경변수를 바꾼 뒤 **다시 배포(Redeploy)** 해야 적용됩니다.
+
+확인 방법: 브라우저로 `https://<배포 주소>/api/meta` 를 엽니다.
+
+- `"ai": "on"` 이면 켜져 있습니다. `"gateway": true` 면 게이트웨이를 거칩니다.
+- `"ai": "off"` 이면 `reason_code` 가 이유입니다:
+  `off_flag`(HWCOPILOT_USE_AI 가 1 이 아님) · `no_package`(anthropic 패키지 없음) · `no_key`(키 없음) ·
+  `bad_key`(sk-ant- 키가 아닌데 게이트웨이 주소 없음) · `client_error`(클라이언트 생성 실패 — 서버 로그 확인)
+- `features` 는 선택 기능(`ai_3d`, `ai_cad`)과 `build123d` 설치 여부입니다.
+
+`/api/meta` 는 설정만 봅니다. 키가 실제로 통하는지는 내 컴퓨터에서 같은 환경변수로
+`python -m hwcopilot ai-check` 를 실행해 확인합니다 (짧은 호출 1번, 사용료가 조금 듭니다).
+실행하면 비용 안내 뒤 확인을 묻고, 확인하지 않으면 부르지 않습니다. 묻지 않고 바로 부르려면 `--yes` 를 붙입니다.
+설계 결과 화면에 "AI 없이 규칙만으로 만든 결과예요" 가 보이면 그 설계에서는 AI 호출이 하나도 성공하지 않은 것입니다.
 
 ## 6. 공개 전에 꼭 확인할 것
 
