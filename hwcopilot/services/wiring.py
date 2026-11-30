@@ -41,7 +41,9 @@ GRADE = {"error": "major", "warning": "minor"}
 
 # ------------------------------------------------------------------ 데이터
 @lru_cache(maxsize=None)
-def board(catalog_id: str) -> dict[str, Any] | None:
+def board(catalog_id: str | None) -> dict[str, Any] | None:
+    if not catalog_id:          # AI 제안 부품은 카탈로그 ID 가 없다
+        return None
     f = DATA / "boards" / f"{catalog_id.split('/')[-1]}.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
@@ -53,6 +55,13 @@ def _part_pins() -> dict[str, Any]:
 
 def part_pins(catalog_id: str) -> dict[str, Any] | None:
     return _part_pins().get(catalog_id)
+
+
+def pins_for(inst: dict[str, Any]) -> dict[str, Any] | None:
+    """부품 인스턴스의 핀 정보 (part_pins 형식). 카탈로그 부품은 part_pins.json, AI 제안 부품은 아직 없음(None)."""
+    if inst.get("catalog_id"):
+        return part_pins(inst["catalog_id"])
+    return None
 
 
 def gauge_for(i_a: float) -> int:
@@ -279,7 +288,12 @@ def build_plan(insts: list[dict[str, Any]], derived: dict[str, Any],
     for inst in insts:
         if inst["role"] in ("controller", "power_source", "power_protection", "power_regulation", "servo_power"):
             continue
-        pp = part_pins(inst["catalog_id"])
+        pp = pins_for(inst)
+        if pp is None and inst.get("origin") == "ai_proposed":
+            # AI 제안 부품에 핀 정보가 없으면 배선 전체를 막지 않고 이 부품만 빼고 알린다
+            issue("E5-AI-NO-PINS", "warning", [inst["id"]],
+                  f"{inst['name']}: AI 제안 부품이라 핀 정보가 없어 배선에서 뺐습니다. 실물 핀 표기를 보고 직접 연결하세요.")
+            continue
         if pp is None:
             issue("E5-NO-PINS", "error", [inst["id"]], f"{inst['name']} 의 핀 정보가 없습니다 (data/wiring/part_pins.json).")
             continue
@@ -645,7 +659,7 @@ def erc(graph) -> list[dict[str, Any]]:
     for p in insts.values():
         if p.get("status") == "stale" or connected is None or p["id"] in pending:
             continue
-        pp = part_pins(p.get("catalog_id", "")) or {}
+        pp = pins_for(p) or {}
         for ref in refs(p):
             for sig in pp.get("signals", []):
                 if f"{ref}.{sig['pin']}" not in connected:

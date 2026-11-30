@@ -56,3 +56,21 @@ def test_e4_ai_proposed_part_no_id_missing():
     assert not [i for i in open_issues(g, "E4-ID-MISSING") if inst["id"] in i["targets"]]
     ai = [i for i in open_issues(g, "E4-AI-PROPOSED") if inst["id"] in i["targets"]]
     assert ai and ai[0]["severity"] == "warning"
+
+
+# ── 1-B1 E5 ─────────────────────────────────────────────────────────────
+
+def test_wiring_skips_ai_part_without_pins():
+    from hwcopilot.engines.e5_wiring import WiringEngine
+    from hwcopilot.services import wiring
+    assert wiring.board(None) is None
+    g, _ = build()
+    n_before = len(g.by_type("Net"))
+    inst = add_ai_part(g, pins=[])
+    res = WiringEngine(g).run(Task("recheck"))
+    assert res.status == "ok", res.message
+    assert [i for i in open_issues(g, "E5-AI-NO-PINS") if inst["id"] in i["targets"]]
+    assert not [i for i in g.by_type("Issue") if i.get("state", "open") == "open" and i["severity"] == "error"
+                and str(i["rule_id"]).startswith(("E5", "ERC"))]
+    assert n_before and len(g.by_type("Net")) >= n_before
+    assert not [i for i in wiring.erc(g) if i["severity"] == "error" and inst["id"] in i["targets"]]
