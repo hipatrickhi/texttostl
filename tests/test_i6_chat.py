@@ -429,3 +429,88 @@ def test_chat_ai_failure_falls_back_to_rules(car):
     g, _ = car
     r = turn(g, "왜 이 드라이버야?", llm=FakeLLM([None]))
     assert r["kind"] == "answer" and r["source"] == "rule"
+
+
+# ---------------------------------------------------------------- 6-F API
+import hashlib  # noqa: E402
+
+from starlette.testclient import TestClient  # noqa: E402
+
+TOKEN = "t" * 30
+
+
+def _site_project(datadir, token=TOKEN):
+    from hwcopilot.site import server
+    pid, g, chatlog, store = _stored(datadir)
+    owner = hashlib.sha256(f"session:{token}".encode()).hexdigest()
+    server._save_design(pid, server.to_design(g, pid, "장애물을 피하는 로봇카"), "장애물을 피하는 로봇카", owner,
+                        "2026-11-30T00:00:00+00:00")
+    return pid, g, server
+
+
+def _client(server, token=TOKEN):
+    c = TestClient(server.make_app())
+    c.cookies.set(server.COOKIE, token)
+    return c
+
+
+def _lines(resp):
+    return [json.loads(x) for x in resp.text.splitlines() if x.strip()]
+
+
+def test_chat_stream_kinds(datadir):
+    pid, g, server = _site_project(datadir)
+    c = _client(server)
+    base = f"/api/designs/projects/{pid}"
+    ans = _lines(c.post(f"{base}/chat", json={"message": "왜 이 드라이버야?"}))
+    assert ans[0]["type"] == "status" and ans[-1]["type"] == "answer" and "L298N" in ans[-1]["text"]
+    q = _lines(c.post(f"{base}/chat", json={"message": "좀 바꿔 줘"}))[-1]
+    assert q["type"] == "question" and q["options"]
+    prop = _lines(c.post(f"{base}/chat", json={"message": "모터를 더 센 것으로"}))[-1]
+    assert prop["type"] == "proposal" and prop["proposal_id"] and "patches" not in prop["proposal"]
+    assert "_blobs" not in json.dumps(prop, ensure_ascii=False)
+    err = _lines(c.post(f"{base}/chat", json={"message": "x", "context_refs": ["PRT-999"]}))[-1]
+    assert err["type"] in ("answer", "question", "error")
+    from hwcopilot.web import store
+    assert store.load(pid)[0].rev == g.rev                       # 대화만으로는 설계가 바뀌지 않는다
+    r = c.post(f"{base}/apply", json={"proposal_id": prop["proposal_id"]}).json()
+    assert r["ok"] and r["mode"] == "replay" and any("JGA25" in p["name"] for p in r["project"]["design"]["parts"])
+    assert c.post(f"{base}/apply", json={"proposal_id": prop["proposal_id"]}).status_code == 409
+    hist = c.get(f"{base}/chat").json()
+    assert g.rev in hist["versions"] and hist["rev"] == r["rev"]
+    back = c.post(f"{base}/revert", json={"rev": g.rev}).json()
+    assert back["ok"] and back["exact"] and store.load(pid)[0].state_hash() == g.state_hash()
+    assert c.post(f"{base}/revert", json={"rev": 99999}).status_code == 404
+    assert c.post(f"{base}/revert", json={"rev": "x"}).status_code == 400
+
+
+def test_chat_other_owner_404(datadir):
+    pid, _, server = _site_project(datadir)
+    other = _client(server, token="o" * 30)
+    base = f"/api/designs/projects/{pid}"
+    assert other.post(f"{base}/chat", json={"message": "왜 이 드라이버야?"}).status_code == 404
+    assert other.get(f"{base}/chat").status_code == 404
+    assert other.post(f"{base}/apply", json={"proposal_id": "abcdefgh"}).status_code == 404
+    assert other.post(f"{base}/revert", json={"rev": 1}).status_code == 404
+    assert _client(server).post("/api/designs/projects/../x/chat", json={"message": "a"}).status_code == 404
+
+
+def test_restart_keeps_chat_and_project(datadir):
+    pid, g, server = _site_project(datadir)
+    base = f"/api/designs/projects/{pid}"
+    prop = _lines(_client(server).post(f"{base}/chat", json={"message": "모터를 더 센 것으로"}))[-1]
+    c2 = _client(server)                                         # 서버를 다시 켠 것처럼 새 앱
+    hist = c2.get(f"{base}/chat").json()
+    assert [m["role"] for m in hist["messages"]] == ["user", "assistant"]
+    assert c2.post(f"{base}/apply", json={"proposal_id": prop["proposal_id"]}).json()["ok"]
+    c3 = _client(server)
+    assert c3.get(f"/api/designs/projects/{pid}").json()["project"]["design"]["parts"]
+    assert len(c3.get(f"{base}/chat").json()["messages"]) == 3   # user, assistant, applied
+
+
+def test_chat_error_text_is_generic(datadir, monkeypatch):
+    pid, _, server = _site_project(datadir)
+    from hwcopilot.agent import chat as chat_mod
+    monkeypatch.setattr(chat_mod, "turn", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("secret /path sk-ant-xyz")))
+    last = _lines(_client(server).post(f"/api/designs/projects/{pid}/chat", json={"message": "왜?"}))[-1]
+    assert last["type"] == "error" and "secret" not in last["text"] and "sk-ant" not in last["text"]

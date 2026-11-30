@@ -4,6 +4,11 @@
   /api/designs/generate     POST {prompt, budget} → 엔진 실행 → 줄 단위 JSON 스트림 (status… → done | error)
   /api/designs/projects     GET  이 브라우저가 만든 설계 목록 (쿠키 formlab_session 기준)
   /api/designs/projects/ID  GET  설계 하나
+  /api/designs/projects/ID/chat    POST {message, context_refs[]} → 줄 단위 JSON (status… → answer|question|proposal|error)
+                                   GET  대화 기록 + 되돌릴 수 있는 버전(rev) 목록
+  /api/designs/projects/ID/apply   POST {proposal_id} → 미리본 변경 적용, 화면 JSON 갱신
+  /api/designs/projects/ID/revert  POST {rev} → 그 버전의 설계 상태로 정확히 복원
+  (대화 라우트는 모두 쿠키 소유자만. 남의 설계는 404)
   나머지 /api/…, /p/ID, /static/…   엔진 웹 앱(hwcopilot.web.app) 그대로 — 상세 화면, STL 등 파일 받기, 답변·변경
 
 실행: python -m hwcopilot.site  (개발 때 화면은 `cd frontend && npm run dev` 가 5173 에서 /api 를 여기로 넘긴다)
@@ -224,6 +229,184 @@ async def get_project(request: Request) -> Response:
     return _with_cookie(JSONResponse({"project": rec}, headers={"Cache-Control": "no-store"}), fresh, request)
 
 
+# ---------------------------------------------------------------- 대화로 묻고 고치기
+CHAT_PER_HOUR = int(os.environ.get("HWCOPILOT_CHAT_PER_HOUR", "120"))
+_chat_hits: dict[str, deque] = defaultdict(deque)
+NOT_FOUND = "이 브라우저에서 저장한 설계를 찾을 수 없어요."
+CHAT_FAILURE = "답을 만들지 못했어요. 다시 시도해 주세요."
+
+
+def _chat_limited(ip: str) -> bool:
+    now, q = time.time(), _chat_hits[ip]
+    while q and now - q[0] > 3600:
+        q.popleft()
+    if len(q) >= CHAT_PER_HOUR:
+        return True
+    q.append(now)
+    return False
+
+
+def _owned(pid: str, owner: str) -> dict[str, Any] | None:
+    """이 브라우저(쿠키)가 만든 설계면 화면 기록, 아니면 None (남의 설계는 '없음' 과 같게 404)."""
+    if not store.valid_id(pid) or not store.exists(pid):
+        return None
+    rec = _read_json(_dir("designs") / f"{pid}.json", None)
+    return rec if rec and rec.get("owner") == owner else None
+
+
+async def _body(request: Request) -> dict[str, Any]:
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    return b if isinstance(b, dict) else {}
+
+
+def _public_proposal(prev: dict[str, Any]) -> dict[str, Any]:
+    keep = ("ok", "base_rev", "after_rev", "ops_text", "parts_changed", "nets", "bindings", "new_issues",
+            "new_safety_issues", "resolved_issues", "bom_total_krw", "bom_diff_krw", "reason")
+    return {k: prev[k] for k in keep if k in prev}
+
+
+def _chat_turn(pid: str, message: str, refs: list[str]) -> dict[str, Any]:
+    from ..agent.chat import turn
+    from ..llm import LLM
+    from ..web import chatlog
+    with store.locked(pid):
+        g, runs = store.load(pid)
+        n_ai = len(g.ai_log)
+        history = chatlog.recent(pid, 10)
+        chatlog.append(pid, {"role": "user", "text": message, "refs": refs, "rev": g.rev})
+        res = turn(g, message, refs, history, LLM())
+        if len(g.ai_log) != n_ai:          # AI 호출 기록만 늘었다 (설계 rev 는 그대로)
+            store.save(pid, g, runs)
+        out: dict[str, Any] = {k: res[k] for k in ("kind", "text", "options", "recommend", "source") if k in res}
+        if res.get("proposal"):
+            out["proposal"] = _public_proposal(res["proposal"])
+            if res["kind"] == "proposal":
+                out["proposal_id"] = chatlog.save_proposal(pid, res["proposal"])
+        chatlog.append(pid, {"role": "assistant", **out, "rev": g.rev})
+    return out
+
+
+async def chat(request: Request) -> Response:
+    owner, fresh = _owner(request)
+    pid = request.path_params["pid"]
+    if not await run_in_threadpool(_owned, pid, owner):
+        return _with_cookie(JSONResponse({"error": NOT_FOUND}, 404), fresh, request)
+    body = await _body(request)
+    message = str(body.get("message") or "").strip()[:1000]
+    raw_refs = body.get("context_refs")
+    refs = [r[:40] for r in raw_refs if isinstance(r, str)][:5] if isinstance(raw_refs, list) else []
+    if not message:
+        return _with_cookie(JSONResponse({"error": "메시지를 적어 주세요."}, 400), fresh, request)
+    if _chat_limited(_client_ip(request)):
+        return _with_cookie(JSONResponse({"error": "요청이 많아요. 잠시 후 다시 시도해 주세요."}, 429), fresh, request)
+
+    async def events() -> AsyncIterator[str]:
+        yield _line({"type": "status", "message": "설계를 살펴보고 있어요."})
+        task = asyncio.ensure_future(run_in_threadpool(_chat_turn, pid, message, refs))
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=4)
+            if done:
+                break
+            yield _line({"type": "status", "message": "바뀌는 부분을 미리 계산하고 있어요."})
+        try:
+            out = task.result()
+        except Exception:
+            log.exception("chat turn failed")
+            yield _line({"type": "error", "text": CHAT_FAILURE})
+            return
+        yield _line({**out, "type": out["kind"]})
+
+    resp = StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+    return _with_cookie(resp, fresh, request)
+
+
+def _apply(pid: str, prop_id: str) -> dict[str, Any]:
+    from ..agent.apply import apply_proposal
+    new, info = apply_proposal(pid, prop_id)
+    project = refresh_design(pid, new)
+    return {"ok": True, "rev": info["rev"], "mode": info["mode"], "note": info["note"], "project": project}
+
+
+async def apply_change(request: Request) -> Response:
+    from ..agent.apply import ApplyFailed, StaleProposal
+    owner, fresh = _owner(request)
+    pid = request.path_params["pid"]
+    if not await run_in_threadpool(_owned, pid, owner):
+        return _with_cookie(JSONResponse({"error": NOT_FOUND}, 404), fresh, request)
+    prop_id = str((await _body(request)).get("proposal_id") or "")[:64]
+    try:
+        out = await run_in_threadpool(_apply, pid, prop_id)
+    except KeyError:
+        return _with_cookie(JSONResponse({"error": "그 제안을 찾을 수 없어요."}, 404), fresh, request)
+    except (StaleProposal, ApplyFailed) as e:
+        return _with_cookie(JSONResponse({"error": str(e)[:600]}, 409), fresh, request)
+    except Exception:
+        log.exception("apply failed")
+        return _with_cookie(JSONResponse({"error": CHAT_FAILURE}, 500), fresh, request)
+    return _with_cookie(JSONResponse(out), fresh, request)
+
+
+def _restore(pid: str, rev: int) -> dict[str, Any]:
+    from ..engines.e13_verify import Gate
+    from ..graph.store import restore_patch
+    from ..web import chatlog
+    with store.locked(pid):
+        g, runs = store.load(pid)
+        snap = chatlog.get_snapshot(pid, rev)
+        if snap is None:
+            raise KeyError(rev)
+        before = g.rev
+        chatlog.save_snapshot(pid, g)                    # 복원 전 상태로도 다시 돌아올 수 있게
+        res = Gate(g).submit(restore_patch(g, snap, rationale=f"rev {rev} 시점으로 복원 (대화)"))
+        if not res.ok:
+            raise ValueError(res.errors_text())
+        store.save(pid, g, runs)
+        same = g.state_hash() == snap["hash"]
+        chatlog.append(pid, {"role": "system", "kind": "restored", "to_rev": rev, "rev_before": before,
+                             "rev_after": g.rev, "exact": same})
+    project = refresh_design(pid, g)
+    return {"ok": True, "rev": g.rev, "restored_to": rev, "exact": same, "project": project,
+            "warnings": [i["message"] for i in res.issues if i.get("severity") == "warning"][:5]}
+
+
+async def revert(request: Request) -> Response:
+    owner, fresh = _owner(request)
+    pid = request.path_params["pid"]
+    if not await run_in_threadpool(_owned, pid, owner):
+        return _with_cookie(JSONResponse({"error": NOT_FOUND}, 404), fresh, request)
+    raw = (await _body(request)).get("rev")
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return _with_cookie(JSONResponse({"error": "rev 는 0 이상 정수여야 해요."}, 400), fresh, request)
+    try:
+        out = await run_in_threadpool(_restore, pid, raw)
+    except KeyError:
+        return _with_cookie(JSONResponse({"error": "그 버전은 저장돼 있지 않아요."}, 404), fresh, request)
+    except ValueError:
+        return _with_cookie(JSONResponse({"error": "검사를 통과하지 못해 복원하지 않았어요."}, 409), fresh, request)
+    except Exception:
+        log.exception("restore failed")
+        return _with_cookie(JSONResponse({"error": CHAT_FAILURE}, 500), fresh, request)
+    return _with_cookie(JSONResponse(out), fresh, request)
+
+
+def _history(pid: str) -> dict[str, Any]:
+    from ..web import chatlog
+    g, _ = store.load(pid)
+    return {"messages": chatlog.history(pid)[-200:], "versions": chatlog.snapshot_revs(pid), "rev": g.rev}
+
+
+async def chat_history(request: Request) -> Response:
+    owner, fresh = _owner(request)
+    pid = request.path_params["pid"]
+    if not await run_in_threadpool(_owned, pid, owner):
+        return _with_cookie(JSONResponse({"error": NOT_FOUND}, 404), fresh, request)
+    out = await run_in_threadpool(_history, pid)
+    return _with_cookie(JSONResponse(out, headers={"Cache-Control": "no-store"}), fresh, request)
+
+
 async def settings(request: Request) -> Response:
     """formlab 화면이 처음에 읽는 공개 설정. 서버에 따로 둔 값이 없으면 화면 기본값(content.ts)을 쓴다."""
     return JSONResponse({"values": {}})
@@ -255,6 +438,10 @@ def make_app() -> Starlette:
         Route("/api/designs/generate", generate, methods=["POST"]),
         Route("/api/designs/projects", list_projects),
         Route("/api/designs/projects/{pid}", get_project),
+        Route("/api/designs/projects/{pid}/chat", chat, methods=["POST"]),
+        Route("/api/designs/projects/{pid}/chat", chat_history, methods=["GET"]),
+        Route("/api/designs/projects/{pid}/apply", apply_change, methods=["POST"]),
+        Route("/api/designs/projects/{pid}/revert", revert, methods=["POST"]),
         Route("/api/settings", settings),
         Route("/", index),
         Mount("/assets", app=StaticFiles(directory=DIST / "assets", check_dir=False), name="assets"),
