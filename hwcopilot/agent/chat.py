@@ -37,7 +37,7 @@ METRIC_WORDS = {"속도": "speed", "무게": "mass", "질량": "mass", "사용 �
 SYSTEM = ("너는 학생 하드웨어 설계 도우미다. 주어진 설계 요약·근거·최근 대화만 보고 답한다. 숫자·부품을 지어내지 않는다. "
           "설계를 바꾸자는 요청이면 kind=proposal 과 ops 를 낸다. ops 는 아래 연산만 쓴다:\n"
           "  set_requirement {req_id, target} / swap_part {part_id, catalog_id} / add_block {role, name} / "
-          "set_assumption {text, asm_id?}\n"
+          "set_assumption {text, asm_id?} / remove_block {block_id}\n"
           "ID 는 요약에 있는 것만 쓴다. 무엇을 바꿀지 모호하면 kind=question 으로 선택지 2~4개와 추천 하나를 낸다. "
           "설명 요청이면 kind=answer 로 근거를 들어 짧게 답한다.")
 SCHEMA: dict[str, Any] = {
@@ -53,7 +53,8 @@ SCHEMA: dict[str, Any] = {
             "properties": {"op": {"type": "string"}, "req_id": {"type": "string"}, "target": {"type": "number"},
                            "part_id": {"type": "string"}, "catalog_id": {"type": "string"},
                            "role": {"type": "string"}, "name": {"type": "string"},
-                           "text": {"type": "string"}, "asm_id": {"type": "string"}}}},
+                           "text": {"type": "string"}, "asm_id": {"type": "string"},
+                           "block_id": {"type": "string"}}}},
     },
 }
 

@@ -5,6 +5,8 @@
   swap_part       {part_id, catalog_id}        부품을 같은 역할의 카탈로그 부품으로 (E3 가 잠긴 catalog_id 를 따른다)
   add_block       {role, name}                 기능 블록 추가 (사용자 잠금이라 E2 가 다시 계획해도 남는다)
   set_assumption  {text, asm_id?}              가정 추가, asm_id 가 있으면 그 문장을 고침
+  remove_block    {block_id}                   기능 블록 빼기: 노드는 지우지 않고 excluded=True (사용자 잠금).
+                                               E2 는 남겨 두되 연결하지 않고, E3 는 부품을 고르지 않고, E5 는 배선하지 않는다.
 
 검사(check_op)를 통과한 연산만 패치가 되고, 패치는 관문(Gate)을 지나야 반영된다. 관문 결과는 연산이 바꿀 수 없다.
 """
@@ -19,7 +21,7 @@ from ..graph.schema import owners_of
 from ..graph.store import Patch
 from ..services import catalog
 
-OPS = ("set_requirement", "swap_part", "add_block", "set_assumption")
+OPS = ("set_requirement", "swap_part", "add_block", "set_assumption", "remove_block")
 _ROLE_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 
 
@@ -58,6 +60,10 @@ def check_op(g, op: Any) -> None:
             raise OpError("role 은 영문 소문자 snake_case 여야 함")
         if not str(op.get("name") or "").strip():
             raise OpError("name 이 비어 있음")
+    elif kind == "remove_block":
+        b = _node(g, op.get("block_id"), "FunctionBlock")
+        if b.get("excluded"):
+            raise OpError(f"이미 뺀 블록: {b.get('name') or b['id']}")
     elif kind == "set_assumption":
         if not str(op.get("text") or "").strip():
             raise OpError("text 가 비어 있음")
@@ -80,6 +86,9 @@ def to_patch(g, op: dict[str, Any], rationale: str) -> tuple[Patch, str]:
         p.add_node({"id": "$b", "type": "FunctionBlock", "role": op["role"], "name": str(op["name"]).strip()[:80],
                     "spec": {}, "origin": "user_chat", "verified": "unverified"})
         return p, "FunctionBlock"
+    if kind == "remove_block":
+        p.update(op["block_id"], excluded=True)
+        return p, "FunctionBlock"
     if op.get("asm_id"):
         p.update(op["asm_id"], text=str(op["text"]).strip()[:300])
     else:
@@ -91,7 +100,8 @@ def to_patch(g, op: dict[str, Any], rationale: str) -> tuple[Patch, str]:
 def describe(op: dict[str, Any]) -> str:
     """기록·화면용 한 줄 (연산 이름 + 핵심 인자)."""
     keys = {"set_requirement": ("req_id", "target"), "swap_part": ("part_id", "catalog_id"),
-            "add_block": ("role", "name"), "set_assumption": ("asm_id", "text")}.get(op.get("op"), ())
+            "add_block": ("role", "name"), "set_assumption": ("asm_id", "text"),
+            "remove_block": ("block_id",)}.get(op.get("op"), ())
     return f"{op.get('op')}(" + ", ".join(f"{k}={op[k]}" for k in keys if op.get(k) is not None) + ")"
 
 

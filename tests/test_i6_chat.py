@@ -579,3 +579,51 @@ def test_ask_skips_decided():
     assert q["key"] == "environment"
     s2 = ask.new_state()
     assert ask.next_question(s2, candidates=["skill", "size_mm"])["key"] == "skill"   # 열린 질문 안에서만
+
+
+# ---------------------------------------------------------------- 6-C2 remove_block
+from hwcopilot.agent.ops import run_ops  # noqa: E402
+
+
+def _removed(role):
+    g, o = _new("장애물을 피하는 로봇카")
+    b = next(x for x in g.by_type("FunctionBlock") if x["role"] == role)
+    before = copy.deepcopy(g.nodes)
+    run_ops(o, [{"op": "remove_block", "block_id": b["id"]}], f"대화: {role} 빼기")
+    return g, o, b, before
+
+
+def _roles(g):
+    return sorted(p["role"] for p in g.by_type("PartInstance"))
+
+
+def test_remove_block_persists_after_e2_rerun():
+    g, o, b, _ = _removed("drive_motor")
+    assert g.nodes[b["id"]]["excluded"] and "excluded" in g.nodes[b["id"]]["locked_fields"]   # 노드는 남음
+    assert "drive_motor" not in _roles(g)
+    assert not [l for l in g.by_type("BlockLink") if b["id"] in (l["src"], l["dst"])]
+    o.enqueue_all("전부 다시")                                       # E2 가 블록을 다시 계획해도
+    o.run()
+    assert g.nodes[b["id"]]["excluded"] and "drive_motor" not in _roles(g)
+    assert len([x for x in g.by_type("FunctionBlock") if x["role"] == "drive_motor"]) == 1   # 새 ID 로 되살아나지 않음
+
+
+def test_remove_block_completeness_does_not_cascade():
+    """동작 고정: 모터를 빼도 드라이버는 남는다 (완전성 규칙은 '필요한 블록 추가' 만 하고 빼지 않는다).
+    드라이버를 빼면 뺀 블록도 '있는 블록' 으로 쳐서 완전성 규칙이 다시 넣지 않고, 모터는 남아 E5 가 검토 필요로 알린다."""
+    g, _, _, _ = _removed("drive_motor")
+    assert "motor_driver" in _roles(g)
+    g2, o2, b2, _ = _removed("motor_driver")
+    assert "motor_driver" not in _roles(g2) and "drive_motor" in _roles(g2)
+    assert len([x for x in g2.by_type("FunctionBlock") if x["role"] == "motor_driver"]) == 1
+
+
+def test_remove_block_keeps_unrelated_ids():
+    g, _, b, before = _removed("sensor_distance")
+    for nid, n in before.items():
+        if n["type"] in ("PartInstance",) and n["block"] != b["id"] and nid in g.nodes:
+            assert g.nodes[nid] == n
+    assert {n["id"] for n in g.by_type("PartInstance")} == \
+        {nid for nid, n in before.items() if n["type"] == "PartInstance" and n["block"] != b["id"]}
+    with pytest.raises(OpError):
+        check_op(g, {"op": "remove_block", "block_id": b["id"]})             # 이미 뺀 블록

@@ -245,7 +245,9 @@ class PartsEngine(Engine):
     # ------------------------------------------------------------------ 실행
     def execute(self, task: Task) -> RunResult:
         g = self.graph
-        fblocks = g.by_type("FunctionBlock")
+        all_blocks = g.by_type("FunctionBlock")
+        fblocks = [b for b in all_blocks if not b.get("excluded")]   # 대화로 뺀 블록은 건너뜀
+        dropped = {b["id"] for b in all_blocks if b.get("excluded")}
         if not fblocks:
             return RunResult(self.code, "skipped", "기능 블록이 없습니다. E2 를 먼저 실행하세요.")
         self.read_view()
@@ -288,6 +290,9 @@ class PartsEngine(Engine):
             explain = {e["block"]: e["text"] for e in (ai or {}).get("explanations", []) if e["block"] in summary}
 
         p = self.new_patch("부품 추천: 사이징 → 조건 필터 → 조합 탐색 → 호환성 검사", ai=bool(explain))
+        for n in g.by_type("PartInstance") + g.by_type("PartSpec"):
+            if n.get("block") in dropped:
+                p.remove_node(n["id"])
         p.calcs.extend(self._ctx["calcs"])
         if final:
             p.calcs.extend(final["calcs"])
