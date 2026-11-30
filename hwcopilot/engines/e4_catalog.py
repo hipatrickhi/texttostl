@@ -59,6 +59,11 @@ class CatalogEngine(Engine):
         affiliate = False
         for inst in insts:
             pid = inst["id"]
+            if inst.get("origin") == "ai_proposed" or not inst.get("catalog_id"):
+                # 카탈로그 밖 AI 제안 부품 (E3 1-D): 대조할 카탈로그 항목이 없다 — 막지 않고 확인 요청만
+                issue("E4-AI-PROPOSED", "warning", [pid],
+                      f"{inst['name']}: AI 제안 · 미검증 부품입니다. 데이터시트로 수치를 확인한 뒤 카탈로그에 추가하세요.")
+                continue
             part = self.tool("catalog.get", catalog.get, inst["catalog_id"]) if len(insts) <= 6 else catalog.get(inst["catalog_id"])
             if part is None:
                 issue("E4-ID-MISSING", "error", [pid], f"{inst['name']}: 카탈로그에 없는 부품 ID {inst['catalog_id']}")
