@@ -22,7 +22,7 @@ import re
 from typing import Any
 
 from ..ai_discard import record_discard
-from ..services import catalog, compat, sizing
+from ..services import catalog, compat, domain, sizing
 from .base import Engine, RunResult, Task
 
 # 서로 전기적으로 얽혀 있어 함께 골라야 하는 역할 (조합 탐색)
@@ -171,7 +171,11 @@ class PartsEngine(Engine):
         cands: dict[str, list] = {}
         custom: dict[str, str] = {}
         missing: dict[str, str] = {}
+        no_part = domain.common().get("no_part_roles", {})
+        self._no_part = {r: no_part[r] for r in blocks if r in no_part}   # 살 부품이 없는 연결 (예: USB 호스트)
         for role, b in blocks.items():
+            if role in self._no_part:
+                continue
             spec = b.get("spec", {})
             if spec.get("custom"):
                 custom[role] = "전용 설계 블록 (구매 표준품 없음)"
@@ -460,6 +464,11 @@ class PartsEngine(Engine):
                 spec_node["designer"] = draft_notes[role]
             if bid not in existing_spec and f"$s_{bid}" in ai_spec_to:
                 spec_node["id"] = f"$s_{bid}"      # AI 추정 전원 예산 계산(calc.ai_extra_load)의 to
+            if role in self._no_part:    # 따로 살 부품이 없는 연결: 탐색·AI 제안·사람 검토 모두 건너뜀
+                spec_node.update(options=[], unverified=False, verified="rule", reason=self._no_part[role],
+                                 no_part=True)
+                self._upsert(p, existing_spec.get(bid), spec_node)
+                continue
             if role in custom:
                 spec_node.update(options=[], make="E6", unverified=False, reason=custom[role], verified="rule")
                 self._upsert(p, existing_spec.get(bid), spec_node)

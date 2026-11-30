@@ -452,10 +452,10 @@ def test_usb_mouse_end_to_end_fake_llm(tmp_path):
     assert all(p["search_query"] and p["catalog_id"] is None for p in ai.values())
     assert fake.n("proposals") == 1
     e3 = next(r for r in res if r.engine == "E3")
-    # main 23ae4fe 이후 "USB 마우스" 에는 host_interface 블록(키워드 규칙)이 생긴다. 카탈로그에도 가짜 AI 제안에도 없어
-    # 사람 검토 1개로 남는다 (통합 브랜치에서 확인 — host_interface 를 제안 대상에서 뺄지는 총괄 결정 대기)
-    assert "AI 제안 2개" in e3.message and "사람 검토 필요 1개" in e3.message
-    assert next(s for s in g.by_type("PartSpec") if s["role"] == "host_interface")["unverified"]
+    # "USB 마우스" 의 host_interface 블록(main 23ae4fe)은 살 부품이 없는 연결 (_common.json no_part_roles)
+    assert "AI 제안 2개" in e3.message and "사람 검토 필요" not in e3.message
+    host = next(s for s in g.by_type("PartSpec") if s["role"] == "host_interface")
+    assert host["no_part"] and not host["unverified"] and host["verified"] == "rule"
     # (3) catalog_id 없는 부품이 있어도 화면 변환까지 예외 없음
     d = to_design(g, "PIDM", "USB 마우스")
     shown = [p for p in d["parts"] if p.get("aiProposed")]
@@ -477,10 +477,8 @@ def test_usb_mouse_end_to_end_fake_llm(tmp_path):
     o.enqueue_all("again")
     o.run()
     gaps.record(g, "PIDM", path)
-    assert sorted(i["count"] for i in gaps.load(path)["items"].values()) == [1, 1, 1]   # host_interface 포함
-    # 받아들인 제안(센서·스위치)은 다시 묻지 않지만, 제안이 없던 host_interface 는 재실행 때 다시 묻는다
-    asked = [c["prompt"] for c in fake.calls if c["key"] == "proposals"]
-    assert len(asked) == 2 and "motion_sensor" not in asked[1] and "host_interface" in asked[1]
+    assert sorted(i["count"] for i in gaps.load(path)["items"].values()) == [1, 1]
+    assert fake.n("proposals") == 1                                  # 재실행에도 다시 묻지 않음
 
 
 def test_usb_mouse_ai_off_same_as_before():

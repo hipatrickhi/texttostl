@@ -1,5 +1,5 @@
 export type PartKind = 'board' | 'module' | 'battery' | 'motor' | 'printed' | '';
-export type Part = { id: string; name: string; quantity: number; category: string; spec: string; query: string; sources?: { title: string; url: string }[]; role?: string; kind?: PartKind; aiProposed?: boolean; unlisted?: boolean; why?: string };
+export type Part = { id: string; name: string; quantity: number; category: string; spec: string; query: string; sources?: { title: string; url: string }[]; role?: string; kind?: PartKind; aiProposed?: boolean; unlisted?: boolean; noPurchase?: boolean; why?: string };
 export type Primitive = { partId: string; shape: 'box' | 'cylinder' | 'sphere' | 'wheel'; size: [number, number, number]; position: [number, number, number]; rotation?: [number, number, number]; color: string };
 export type Connection = { from: string; fromPin: string; to: string; toPin: string; kind: 'power' | 'ground' | 'signal'; note: string };
 export type Design = { title: string; summary: string; dimensions: string; difficulty: string; assumptions: string[]; parts: Part[]; primitives: Primitive[]; connections: Connection[]; steps: { title: string; detail: string }[]; warnings: string[]; ai?: AiReport };

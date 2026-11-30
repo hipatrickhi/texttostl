@@ -1,6 +1,7 @@
 {
   "id": "_common",
   "name": "공통",
+  "no_part_roles": {"host_interface": "제어 보드의 USB 포트와 케이블로 컴퓨터에 연결 (따로 살 부품 없음)"},
   "lead_time_note": "domestic_lead_days=2: 디바이스마트 평일 15시 전 결제 당일 출고 + 택배. overseas_lead_days=14: 해외 조달 품목 준비 영업일 5~10일 이상, 결제 후 취소·반품 불가 (조사 보고서, 디바이스마트 FAQ). 값은 근사치.",
   "keyword_blocks": [
     {"role": "vision", "name": "카메라 인식", "spec": {},

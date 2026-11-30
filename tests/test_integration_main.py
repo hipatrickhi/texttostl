@@ -73,3 +73,23 @@ def test_usb_mouse_with_ai_proposal():
     assert c["used"] >= 4                       # AI 블록 2 + AI 제안 부품 2
     d = to_design(g, "PIDM", "USB 마우스")
     assert "AI 제안" in d["summary"] and d["ai"]["used"]
+
+
+# ---------------------------------------------------------------- 결정 1: host_interface = 살 부품이 없는 연결
+@pytest.mark.parametrize("on", [False, True])
+def test_host_interface_needs_no_part(on, tmp_path):
+    from hwcopilot.services import gaps
+    fake = FakeLLM([], on=on, blocks=MOUSE_BLOCKS)           # 켜도 부품 제안은 하나도 주지 않음
+    g, roles = _mouse(fake)
+    assert "host_interface" in roles
+    host = next(s for s in g.by_type("PartSpec") if s["role"] == "host_interface")
+    assert host["no_part"] and host["options"] == [] and not host["unverified"] and host["verified"] == "rule"
+    assert "USB 포트" in host["reason"]
+    hb = host["block"]
+    assert not [i for i in g.by_type("Issue") if i.get("rule_id") == "E4-NOT-IN-CATALOG" and hb in i.get("targets", [])]
+    assert all("host_interface" not in c["prompt"] for c in fake.calls if c["key"] == "proposals")
+    path = tmp_path / "gaps.json"
+    gaps.record(g, "P", path)
+    assert not [k for k in gaps.load(path)["items"] if k.startswith("host_interface")]
+    row = next(p for p in to_design(g, "P", "USB 마우스")["parts"] if p.get("role") == "host_interface")
+    assert row["noPurchase"] and row["spec"].startswith("구매 불필요")

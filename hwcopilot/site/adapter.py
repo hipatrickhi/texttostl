@@ -152,6 +152,13 @@ def _parts(g: ProjectGraph, pid: str) -> tuple[list[dict[str, Any]], dict[str, s
     chosen = {n.get("block") for n in _nodes(g, "PartInstance")}
     for s in _nodes(g, "PartSpec"):
         b = g.nodes.get(s.get("block") or "") or {}
+        if b and b["id"] not in chosen and s.get("no_part"):   # 따로 살 부품이 없는 연결 (예: USB 호스트)
+            cat = category(b.get("role", ""))
+            parts.append({"id": b["id"], "name": b.get("name") or b["id"], "quantity": 1, "category": cat,
+                          "spec": f"구매 불필요 · {s.get('reason') or ''}".rstrip(" ·"), "query": "",
+                          "role": b.get("role", ""), "kind": kind(b.get("role", "")), "noPurchase": True})
+            colors[b["id"]] = COLOR[cat]
+            continue
         if not b or b["id"] in chosen or not s.get("unverified"):
             continue
         cat = category(b.get("role", ""))
