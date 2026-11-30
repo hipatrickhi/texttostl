@@ -426,3 +426,48 @@ def test_failed_designer_listed_in_ai_failed():
     arch = next(s for s in o.status()["stages"] if s["stage"] == "architecture")
     assert arch["engines"] == ["E15", "E2"] and arch["states"] == ["완료", "완료"]
     assert designs(g) == designs(run(ROVER))   # 실패하면 규칙 경로와 같은 설계
+
+
+# ---------------------------------------------------------------- 2-F E2 가 초안 사용
+from hwcopilot.engines.e2_architecture import ArchitectureEngine  # noqa: E402
+
+
+def inject_draft(g, draft):
+    node = {"type": "DesignDraft", **clean_draft(draft)[0], "input_hash": "test", "verified": "ai_estimate"}
+    res = Gate(g).submit(Patch("E15", g.rev).add_node(node))
+    assert res.ok, res.errors_text()
+
+
+class CountingLLM(OldFakeLLM):
+    def __init__(self):
+        self.json_engines = []
+
+    def json(self, *, engine, **kw):
+        self.json_engines.append(engine)
+        return None
+
+
+def test_e2_uses_draft():
+    g = run(ROVER)
+    pattern = {b["role"]: b for b in g.by_type("FunctionBlock")}
+    draft = dict(ROVER_DRAFT, blocks=[b for b in ROVER_DRAFT["blocks"] if b["role"] != "motor_driver"]
+                 + [{"role": "sensor_distance", "name": "거리 센서", "why": "장애물 피하기"}],
+                 parts=[x for x in ROVER_DRAFT["parts"] if x["block_role"] != "motor_driver"])
+    inject_draft(g, draft)
+    llm = CountingLLM()
+    r = ArchitectureEngine(g, llm).run(Task("recheck"))
+    assert r.status == "ok", r.message
+    blocks = {b["role"]: b for b in g.by_type("FunctionBlock")}
+    for role in ("controller", "drive_motor", "power_source", "sensor_distance"):
+        assert blocks[role]["origin"] == "designer" and blocks[role]["verified"] == "ai_estimate", role
+    assert blocks["sensor_distance"]["why"] == "장애물 피하기"
+    assert blocks["drive_motor"]["spec"].get("qty") == pattern["drive_motor"]["spec"].get("qty")   # 패턴 사양 상속
+    assert blocks["motor_driver"]["origin"] == "completeness_rule"   # 초안에 빠진 보조 블록은 규칙이 채움
+    assert "E2" not in llm.json_engines                               # 초안이 있으면 AI 블록 제안 생략
+
+
+def test_e2_without_draft_unchanged():
+    g = run(ROVER)
+    before = {b["role"]: (b["origin"], b["spec"]) for b in g.by_type("FunctionBlock")}
+    ArchitectureEngine(g).run(Task("recheck"))
+    assert {b["role"]: (b["origin"], b["spec"]) for b in g.by_type("FunctionBlock")} == before

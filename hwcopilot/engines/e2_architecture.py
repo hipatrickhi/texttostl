@@ -85,11 +85,31 @@ _AI_SYSTEM = ("너는 하드웨어 시스템 구성 보조다. 이미 있는 블
               "규칙 검사기가 채우므로 제안하지 않는다. role 은 영어 snake_case.")
 
 
+def blocks_from_draft(draft: dict[str, Any], pattern: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """E15 설계 초안의 블록을 기본으로 쓴다. 같은 역할의 분야 패턴 블록이 있으면 그 사양(개수 등)·satisfies 를
+    물려받는다 (초안은 숫자 사양을 주지 않으므로). 문장 키워드 규칙 블록(카메라·유도성 부하)은 안전 규칙이라 그대로 남긴다.
+    분야 패턴에만 있고 초안에 없는 블록은 쓰지 않는다 — 빠진 보조 블록은 완전성 규칙이 다시 채운다."""
+    by_role = {b["role"]: b for b in pattern}
+    out: list[dict[str, Any]] = []
+    for d in draft.get("blocks", []):
+        role = d.get("role", "")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", role) or role in {x["role"] for x in out}:
+            continue
+        base = by_role.get(role, {})
+        out.append({"role": role, "name": d.get("name") or base.get("name") or role,
+                    "spec": dict(base.get("spec", {})), "satisfies": list(base.get("satisfies", [])),
+                    "origin": "designer", "why": d.get("why", ""), "verified": "ai_estimate"})
+    roles = {x["role"] for x in out}
+    out += [b for b in pattern if b.get("origin") == "keyword_pattern" and b["role"] not in roles]
+    return out
+
+
 class ArchitectureEngine(Engine):
     code = "E2"
     name = "시스템 구성"
     view = "architecture"
     recomputes_all = True
+    inputs = ("DesignDraft",)   # E15 설계 초안이 바뀌면 다시
 
     def execute(self, task: Task) -> RunResult:
         g = self.graph
@@ -127,9 +147,14 @@ class ArchitectureEngine(Engine):
                 planned.append({"role": spec["role"], "name": spec["name"], "spec": dict(spec["spec"]),
                                 "satisfies": [], "origin": "keyword_pattern", "verified": "rule"})
 
+        # 1-3) E15 설계 초안이 있으면 그 블록을 기본으로 (이때는 아래 AI 블록 제안을 부르지 않는다)
+        draft = next(iter(g.by_type("DesignDraft")), None)
+        if draft and draft.get("blocks"):
+            planned = blocks_from_draft(draft, planned)
+
         # 2) (선택) AI 가 문장에서 추가 블록 제안 -> 추정 표시
-        ai_used = False
-        if self.llm.available():
+        ai_used = bool(draft and draft.get("blocks"))
+        if self.llm.available() and not ai_used:
             prompt = f"설명: {brief_text}\n이미 있는 블록: {[b['role'] for b in planned]}"
             ai = self.tool("llm.blocks", self.llm.json, system=_AI_SYSTEM, prompt=prompt, schema=_AI_SCHEMA,
                            engine=self.code, log=g.ai_log)
