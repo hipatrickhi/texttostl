@@ -271,3 +271,158 @@ def test_run_tools_refusal_and_bad_json():
     assert m.run_tools(system="s", prompt="p", tools=dt.TOOLS, handlers=dt.HANDLERS, final_schema=FINAL_SCHEMA,
                        engine="E15", log=log) is None
     assert log[-1]["error"] == "bad_json"
+
+
+# ---------------------------------------------------------------- 2-E E15 설계자
+from hwcopilot.engines import e0_orchestrator as e0  # noqa: E402
+from hwcopilot.engines.base import Task  # noqa: E402
+from hwcopilot.engines.e15_designer import DesignerEngine, clean_draft  # noqa: E402
+
+ROVER_DRAFT = {
+    "reasoning": "4륜 구동, 3S 리포, 2채널 드라이버 2개",
+    "functions": [{"id": "F1", "name": "주행", "requirement": "speed"}],
+    "blocks": [{"role": "controller", "name": "제어 보드", "why": "전체 제어"},
+               {"role": "drive_motor", "name": "구동 모터", "why": "바퀴 4개"},
+               {"role": "motor_driver", "name": "모터 드라이버", "why": "모터 전류"},
+               {"role": "power_source", "name": "배터리", "why": "30분 주행"}],
+    "parts": [{"block_role": "drive_motor", "catalog_id": "cat:motor/jga25_370_12v_170", "proposal": None,
+               "why": "경사 토크 여유", "alternatives_rejected": ["TT 모터: 토크 부족"]},
+              {"block_role": "motor_driver", "catalog_id": "cat:driver/l298n_module", "proposal": None,
+               "why": "12 V 범위", "alternatives_rejected": []}],
+    "key_connections": [{"from_role": "power_source", "to_role": "motor_driver", "kind": "power", "why": "모터 전원"}],
+    "open_risks": ["바퀴 지름 미정"],
+}
+
+
+class DesignerFakeLLM:
+    """도구 호출을 아는 가짜 모델. json 은 답하지 않고(규칙 경로), run_tools 는 도구 2번을 실제로 부른 뒤 초안을 낸다."""
+
+    def __init__(self, draft=ROVER_DRAFT, fail=False):
+        self.draft, self.fail, self.calls, self.tool_outputs = draft, fail, 0, []
+
+    def available(self):
+        return True
+
+    def json(self, **kw):
+        return None
+
+    def run_tools(self, *, handlers, engine, log=None, **kw):
+        self.calls += 1
+        self.tool_outputs.append(handlers["catalog_search"]({"role": "motor_driver"}))
+        self.tool_outputs.append(handlers["check_power"]({"parts": ROVER_PARTS + [
+            {"role": "motor_driver", "catalog_id": "cat:driver/l298n_module"}]}))
+        if log is not None:
+            log.append({"engine": engine, "turn": 0, "response": "{}"})
+        return None if self.fail else json.loads(json.dumps(self.draft))
+
+
+class OldFakeLLM:
+    """run_tools 가 없는 옛 가짜 모델 (다른 시험 파일들의 형식)."""
+
+    def available(self):
+        return True
+
+    def json(self, **kw):
+        return None
+
+
+def designs(g):
+    return ({b["role"] for b in g.by_type("FunctionBlock")},
+            {(p["role"], p.get("catalog_id")) for p in g.by_type("PartInstance")})
+
+
+def test_designer_saves_draft():
+    fake = DesignerFakeLLM()
+    g = ProjectGraph()
+    o = Orchestrator(g, fake)
+    res = {r.engine: r for r in o.start(ROVER, dict(TODAY))}
+    assert res["E15"].status == "ok", res["E15"].message
+    assert fake.calls == 1 and all("error" not in t for t in fake.tool_outputs)
+    d = g.by_type("DesignDraft")[0]
+    assert d["owner"] == "E15" and d["verified"] == "ai_estimate" and d["input_hash"]
+    assert [b["role"] for b in d["blocks"]] == ["controller", "drive_motor", "motor_driver", "power_source"]
+    assert d["parts"][0]["catalog_id"] == "cat:motor/jga25_370_12v_170"
+    # 입력이 같으면 다시 부르지 않는다
+    again = DesignerEngine(g, fake).run(Task("recheck"))
+    assert again.status == "ok" and fake.calls == 1
+    # 단계 상태: E15 가 돌았으면 보인다
+    arch = next(s for s in o.status()["stages"] if s["stage"] == "architecture")
+    assert arch["engines"] == ["E15", "E2"]
+
+
+def test_designer_failure_is_rule_path():
+    fake = DesignerFakeLLM(fail=True)
+    g = ProjectGraph()
+    res = {r.engine: r for r in Orchestrator(g, fake).start(ROVER, dict(TODAY))}
+    assert res["E15"].status == "ok" and "규칙 경로" in res["E15"].message and not g.by_type("DesignDraft")
+
+
+def test_old_fakellm_skips():
+    g = ProjectGraph()
+    o = Orchestrator(g, OldFakeLLM())
+    res = {r.engine: r for r in o.start(ROVER, dict(TODAY))}
+    assert res["E15"].status == "skipped" and not g.by_type("DesignDraft")
+    arch = next(s for s in o.status()["stages"] if s["stage"] == "architecture")
+    assert arch["engines"] == ["E2"] and arch["states"] == ["완료"]
+
+
+def test_clean_draft_drops_bad_items():
+    raw = dict(ROVER_DRAFT, blocks=ROVER_DRAFT["blocks"] + [{"role": "Bad Role!", "name": "x", "why": ""},
+                                                            {"role": "drive-motor", "name": "중복", "why": ""}],
+               parts=ROVER_DRAFT["parts"] + [{"block_role": "servo", "catalog_id": None, "proposal": None,
+                                              "why": "", "alternatives_rejected": []},
+                                             {"block_role": "controller", "catalog_id": "cat:nope", "proposal": None,
+                                              "why": "", "alternatives_rejected": []}])
+    d, dropped = clean_draft(raw)
+    assert [b["role"] for b in d["blocks"]] == ["controller", "drive_motor", "motor_driver", "power_source"]
+    assert len(d["parts"]) == 2 and len(dropped) == 4
+
+
+BRIEFS = [ROVER, "온도와 습도를 기록하는 측정 장치, 예산 5만원", "서보 3개짜리 로봇 팔, 물건 100 g 들기", "자동 물주기 화분"]
+
+
+@pytest.mark.parametrize("brief", BRIEFS)
+def test_ai_off_identical(monkeypatch, brief):
+    """가장 중요한 안전망: AI 가 꺼져 있으면 E15 가 있을 때와 없을 때 설계가 같다."""
+    with_e15 = run(brief)
+    assert not with_e15.by_type("DesignDraft")
+    monkeypatch.setattr(e0, "ENGINE_MODULES", {k: v for k, v in e0.ENGINE_MODULES.items() if k != "E15"})
+    monkeypatch.setattr(e0, "STAGES", [(s, label, [e for e in es if e != "E15"]) for s, label, es in e0.STAGES])
+    without = run(brief)
+    assert designs(with_e15) == designs(without)
+    assert with_e15.rev == without.rev
+
+
+def test_status_hides_skipped_designer():
+    g = ProjectGraph()
+    o = Orchestrator(g)   # AI 꺼짐
+    res = {r.engine: r for r in o.start(ROVER, dict(TODAY))}
+    assert res["E15"].status == "skipped"
+    arch = next(s for s in o.status()["stages"] if s["stage"] == "architecture")
+    assert arch["engines"] == ["E2"] and arch["states"] == ["완료"]
+    # 저장된 그래프로 새 Orchestrator 를 만들어도 같다 (CLI)
+    arch2 = next(s for s in Orchestrator(g).status()["stages"] if s["stage"] == "architecture")
+    assert arch2["engines"] == ["E2"]
+
+
+class RefusingClient(FakeClient):
+    """모든 요청을 거절하는 client (AI 는 켜져 있지만 전부 실패)."""
+
+    def create(self, **params):
+        self.requests.append(params)
+        return reply("refusal")
+
+
+def test_failed_designer_listed_in_ai_failed():
+    pytest.importorskip("anthropic")
+    m = LLM(enabled=False)
+    m.enabled, m._client = True, RefusingClient([])
+    g = ProjectGraph()
+    o = Orchestrator(g, m)
+    res = {r.engine: r for r in o.start(ROVER, dict(TODAY))}
+    assert res["E15"].status == "ok" and not g.by_type("DesignDraft")
+    e15 = [e for e in g.ai_log if e.get("engine") == "E15"]
+    assert e15 and all("kind" not in e and e.get("error") == "refusal" for e in e15)   # main entry_outcome: failed
+    arch = next(s for s in o.status()["stages"] if s["stage"] == "architecture")
+    assert arch["engines"] == ["E15", "E2"] and arch["states"] == ["완료", "완료"]
+    assert designs(g) == designs(run(ROVER))   # 실패하면 규칙 경로와 같은 설계
