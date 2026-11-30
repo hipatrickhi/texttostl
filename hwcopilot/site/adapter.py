@@ -271,6 +271,9 @@ def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[
     bought = [p for p in parts if p["id"].startswith("PRT-")]
     assumptions = [f"{r.get('text')} {r.get('target')} {r.get('unit') or ''}".strip() + " — 분야 기본값으로 정했어요. 바꿀 수 있어요."
                    for r in reqs if r.get("origin") == "domain_default"][:4]
+    assumptions = [f"{r.get('text')} {r.get('target')} {r.get('unit') or ''}".strip()
+                   + f" — AI 가 추정했어요{(': ' + r['ai_why']) if r.get('ai_why') else ''}. 바꿀 수 있어요."
+                   for r in reqs if r.get("origin") == "ai_inferred"][:4] + assumptions
     assumptions += [f"아직 정하지 않았어요: {q.get('text')}" for q in _nodes(g, "OpenQuestion")
                     if q.get("state", "open") == "open"][:2]
     summary = (f"규칙 기반 엔진이 요구사항 {len(reqs)}개, 기능 블록 {len(blocks)}개, 부품 {len(bought)}종"

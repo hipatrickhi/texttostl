@@ -23,3 +23,81 @@ def test_discard_not_counted_as_call():
     assert len(u["activities"]) == 1
     assert [d["kind"] for d in u["ai_discarded"]] == ["discarded", "overridden"]
     assert "AI 호출 1회" in docs._auto(g, "ai_disclosure")[1]
+
+
+# ======================================================== E1: AI 추론 요구 (원문 인용 없음 -> ai_estimate 가정)
+from hwcopilot.engines.e0_orchestrator import Orchestrator  # noqa: E402
+from hwcopilot.site.adapter import to_design  # noqa: E402
+
+BRIEF = "무게 800그램짜리 로봇카"
+E1_REPLY = {
+    "values": [{"metric": "mass", "value": 800, "unit": "g", "quote": "무게 800그램"}],
+    "extra_requirements": [],
+    "inferred_requirements": [
+        {"metric": "runtime", "value": 30, "unit": "분", "why": "교실 시연 한 번은 30분이면 충분"},
+        {"metric": "speed", "value": 0.5, "unit": "m/s", "why": "실내 책상 위 주행"},
+    ],
+}
+
+
+class E1OnlyLLM:
+    """E1 에만 정해진 답을 주는 가짜 AI (API 호출 없음)."""
+
+    def __init__(self, reply):
+        self.reply = reply
+
+    def available(self):
+        return True
+
+    def json(self, *, log=None, **kw):
+        if kw.get("engine") != "E1":
+            return None
+        if log is not None:
+            log.append({"engine": "E1", "prompt": kw.get("prompt")})
+        return self.reply
+
+
+def run_e1(reply, answers=None):
+    g = ProjectGraph("t")
+    Orchestrator(g, E1OnlyLLM(reply)).start(BRIEF, {"today": "2026-11-29", "answers": answers or {}})
+    return g, {r["metric"]: r for r in g.by_type("Requirement")}
+
+
+def test_inferred_kept_as_estimate():
+    g, r = run_e1(E1_REPLY)
+    assert r["mass"]["origin"] == "ai_extracted" and r["mass"]["target"] == 0.8
+    for m, v in (("runtime", 30), ("speed", 0.5)):
+        assert r[m]["origin"] == "ai_inferred" and r[m]["verified"] == "ai_estimate" and r[m]["target"] == v
+        assert r[m]["ai_why"]
+    asm = {a["key"] for a in g.by_type("Assumption")}
+    assert {"ai_inferred:runtime", "ai_inferred:speed"} <= asm
+    shown = to_design(g, "PID", BRIEF)["assumptions"]
+    assert sum("AI 가 추정" in s for s in shown) == 2
+    # 추론 값이 있어도 사용자에게 동작 시간은 여전히 묻는다 (답하면 추론 값을 덮는다)
+    assert any(q["key"] == "runtime_min" for q in g.by_type("OpenQuestion"))
+
+
+def test_user_answer_beats_inferred():
+    g, r = run_e1(E1_REPLY, {"runtime_min": 45})
+    assert r["runtime"]["target"] == 45 and r["runtime"]["origin"] == "user"
+    assert "ai_inferred:runtime" not in {a["key"] for a in g.by_type("Assumption")}
+    over = [e for e in g.ai_log if e.get("kind") == "overridden"]
+    assert any("runtime" in e["item"] and "사용자" in e["reason"] for e in over)
+
+
+def test_wrong_quote_still_rejected_and_logged():
+    bad = {**E1_REPLY, "values": [{"metric": "speed", "value": 2, "unit": "m/s", "quote": "초속 2 m/s"}],
+           "inferred_requirements": [{"metric": "warp", "value": 9, "unit": "c", "why": "?"}]}
+    g, r = run_e1(bad)
+    assert r["speed"]["origin"] != "ai_extracted"
+    disc = [e for e in g.ai_log if e.get("kind") == "discarded"]
+    assert any("인용" in e["reason"] for e in disc) and any(e["reason"] == "알 수 없는 지표" for e in disc)
+    assert "warp" not in r
+    assert len(calls(g.ai_log)) == 1
+
+
+def test_inferred_value_marks_calc_estimate():
+    g, r = run_e1(E1_REPLY)
+    inferred_ids = {r["runtime"]["id"], r["speed"]["id"]}
+    est = [c for ev in g.events for c in ev["patch"].get("calcs", []) if c.get("estimate")]
+    assert any(inferred_ids & set(c.get("estimate_from", [])) for c in est)   # G-010: 추정 입력 -> 결과도 추정

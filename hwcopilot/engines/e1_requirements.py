@@ -19,6 +19,7 @@ import re
 from datetime import date
 from typing import Any
 
+from ..ai_discard import record_discard
 from ..services import calc, domain, units
 from .base import Engine, RunResult, Task
 
@@ -243,14 +244,28 @@ AI_SCHEMA = {
             **_ITEM, "properties": {**_ITEM["properties"], "text": {"type": "string"}},
             "required": _ITEM["required"] + ["text"]}},
     },
-    "required": ["values", "extra_requirements"],
+    "required": ["values", "extra_requirements", "inferred_requirements"],
     "additionalProperties": False,
 }
+AI_SCHEMA["properties"]["inferred_requirements"] = {"type": "array", "items": {
+    "type": "object",
+    "properties": {"metric": {"type": "string"}, "value": {"type": "number"}, "unit": {"type": "string"},
+                   "why": {"type": "string"}},
+    "required": ["metric", "value", "unit", "why"],
+    "additionalProperties": False}}
+# 추론 값으로 정하지 않는 지표: 예산은 사용자에게 묻는다
+INFER_METRICS = [m for m in AI_METRICS if m != "budget_krw"]
+_METRIC_TEXT = {"speed": "최고 속도", "runtime": "연속 동작 시간", "flight_time": "비행 시간", "depth": "작동 수심",
+                "reach": "작업 반경", "mass": "전체 무게", "payload": "탑재 하중", "incline": "오를 수 있는 경사",
+                "dof": "자유도", "sample_rate": "샘플링 속도"}
 AI_SYSTEM = (
-    "너는 학생 하드웨어 프로젝트의 요구사항 추출기다. 사용자 문장에 숫자로 명시된 조건만 뽑는다. "
-    "각 항목의 quote 에는 그 숫자가 들어 있는 원문 구절을 글자 그대로 복사한다. 문장에 없는 값은 만들지 않는다. "
+    "너는 학생 하드웨어 프로젝트의 요구사항 추출기다. "
+    "사용자 문장에 숫자로 명시된 조건은 values 에 넣고, quote 에 그 숫자가 들어 있는 원문 구절을 글자 그대로 복사한다. "
     f"values 의 metric 은 다음 중 하나: {', '.join(AI_METRICS)}. unit 은 원문 단위(예: km/h, 분, cm, g, 원). "
-    "그 밖의 수치 조건은 extra_requirements 에 넣고 text 에 짧은 이름을 쓴다."
+    "그 밖의 원문 수치 조건은 extra_requirements 에 넣고 text 에 짧은 이름을 쓴다. "
+    "문장에 숫자는 없지만 이런 물건이라면 상식으로 정할 수 있는 요구(예: USB 마우스 -> 무게 약 100 g)는 "
+    f"inferred_requirements 에 넣고 why 에 근거를 한 문장으로 쓴다. metric 은 {', '.join(INFER_METRICS)} 중 하나. "
+    "추론 값은 사용자가 고칠 수 있는 가정으로 표시된다. 원문에 있는 값은 inferred_requirements 에 넣지 않는다."
 )
 
 
@@ -309,6 +324,7 @@ class RequirementsEngine(Engine):
         origin: dict[str, str] = {k: "brief" for k in parsed}
         extra_ai: list[dict[str, Any]] = []
         rejected: list[dict[str, Any]] = []
+        inferred: dict[str, dict[str, Any]] = {}   # metric -> {value, why, item}: 원문에 없고 AI 가 상식으로 정한 값
         if self.llm.available():
             ai = self.tool("llm.extract", self.llm.json, system=AI_SYSTEM, prompt=brief_text,
                            schema=AI_SCHEMA, engine=self.code, log=g.ai_log)
@@ -317,17 +333,34 @@ class RequirementsEngine(Engine):
                 norm = normalize_ai_item(item) if why is None else why
                 if isinstance(norm, str):
                     rejected.append({**item, "reason": norm})
+                    record_discard(g.ai_log, self.code, item, norm)
                     continue
                 metric, value = norm
                 if metric not in parsed:  # 규칙 파서 값이 있으면 그것을 쓴다
                     parsed[metric] = value
                     origin[metric] = "ai_extracted"
+                else:
+                    record_discard(g.ai_log, self.code, item, "규칙 파서 값 우선", kind="overridden")
             for item in (ai or {}).get("extra_requirements", []):
                 why = verify_ai_item(item, brief_text)
                 if why:
                     rejected.append({**item, "reason": why})
+                    record_discard(g.ai_log, self.code, item, why)
                 else:
                     extra_ai.append(item)
+            for item in (ai or {}).get("inferred_requirements", []):
+                if item.get("metric") not in INFER_METRICS:
+                    record_discard(g.ai_log, self.code, item, "알 수 없는 지표")
+                    continue
+                norm = normalize_ai_item(item)
+                if isinstance(norm, str):
+                    record_discard(g.ai_log, self.code, item, norm)
+                    continue
+                metric, value = norm
+                if metric in parsed or metric in inferred:
+                    record_discard(g.ai_log, self.code, item, "원문 값 우선", kind="overridden")
+                    continue
+                inferred[metric] = {"value": value, "why": str(item.get("why", "")), "item": item}
 
         today = view["profile"].get("today") or date.today().isoformat()
         answers = dict(parsed)
@@ -348,6 +381,14 @@ class RequirementsEngine(Engine):
         if "runtime_min" in answers and "runtime" not in answers:
             answers["runtime"] = answers["runtime_min"]
             origin["runtime"] = origin.get("runtime_min", "user")
+        # AI 추론 값: 사용자 답변 > 원문(규칙·인용 통과 AI) > 추론
+        for metric, inf in list(inferred.items()):
+            if metric in answers:
+                record_discard(g.ai_log, self.code, inf["item"], "사용자 답변 우선", kind="overridden")
+                del inferred[metric]
+                continue
+            answers[metric] = inf["value"]
+            origin[metric] = "ai_inferred"
         # 비행 분야에서는 "N분 동작" = 비행 시간
         if pack and any(r["metric"] == "flight_time" for r in pack["requirements"]) and "runtime" in answers:
             answers.setdefault("flight_time", answers["runtime"])
@@ -366,6 +407,15 @@ class RequirementsEngine(Engine):
             self._upsert(p, existing_asm.get("ai_rejected"),
                          {"type": "Assumption", "key": "ai_rejected", "value": rejected, "verified": "rule",
                           "text": f"AI 추출값 중 인용 검사에 실패해 버린 항목 {len(rejected)}개"})
+        for metric, inf in inferred.items():   # AI 가 상식으로 정한 값 = 사용자가 고칠 수 있는 가정
+            key = f"ai_inferred:{metric}"
+            self._upsert(p, existing_asm.get(key),
+                         {"type": "Assumption", "key": key, "value": inf["value"], "verified": "ai_estimate",
+                          "text": f"AI 추정: {_METRIC_TEXT.get(metric, metric)} {inf['value']:g}"
+                                  f"{units.METRIC_UNITS.get(metric, '')} — {inf['why']}"})
+        for key, a in existing_asm.items():   # 이제는 추론 값을 쓰지 않는 지표의 가정은 지운다
+            if key and key.startswith("ai_inferred:") and key.split(":", 1)[1] not in inferred:
+                p.remove_node(a["id"])
 
         # 3) 요구사항 표
         req_specs = list(pack["requirements"]) if pack else []
@@ -374,7 +424,15 @@ class RequirementsEngine(Engine):
             if metric in answers and metric not in known:
                 req_specs.append({"metric": metric, "default": None, **spec})
                 known.add(metric)
+        for metric in inferred:   # 팩에 없는 지표라도 기준 단위가 있는 알려진 지표면 요구사항으로 남긴다
+            if metric not in known and metric in _METRIC_TEXT:
+                req_specs.append({"metric": metric, "text": _METRIC_TEXT[metric],
+                                  "unit": units.METRIC_UNITS.get(metric, "count"), "default": None,
+                                  "tolerance": None, "priority": "should", "verify_by": "test"})
+                known.add(metric)
         for e in extra_ai:
+            if e["metric"] in known:
+                record_discard(g.ai_log, self.code, e, "팩에 이미 있는 지표", kind="overridden")
             if e["metric"] not in known:
                 req_specs.append({"metric": e["metric"], "text": e["text"], "unit": e["unit"], "default": e["value"],
                                   "tolerance": None, "priority": "should", "verify_by": "test", "_ai": True})
@@ -393,7 +451,12 @@ class RequirementsEngine(Engine):
             node = {"type": "Requirement", "text": spec["text"], "metric": metric, "target": target,
                     "tolerance": spec.get("tolerance"), "unit": spec["unit"], "priority": spec["priority"],
                     "verify_by": spec["verify_by"], "origin": src,
-                    "verified": {"user": "rule", "brief": "rule", "ai_extracted": "ai_estimate"}.get(src, "unverified")}
+                    "verified": {"user": "rule", "brief": "rule", "ai_extracted": "ai_estimate",
+                                 "ai_inferred": "ai_estimate"}.get(src, "unverified")}
+            if src == "ai_inferred":   # 추론 근거 (runtime 에서 이어받은 flight_time 은 runtime 의 근거)
+                node["ai_why"] = (inferred.get(metric) or inferred.get("runtime") or {}).get("why", "")
+            elif ex and ex.get("ai_why"):
+                node["ai_why"] = None
             limit = spec.get("limit_max")
             if metric in accepted_shrinks and limit is not None and isinstance(target, (int, float)):
                 c = self.tool("calc.shrink_target", calc.shrink_target, target, limit)
@@ -478,7 +541,7 @@ class RequirementsEngine(Engine):
         for q in domain.common()["questions"]:
             if q["key"] in answers or (q["key"] in profile_answers and q["key"] not in bad_answers):
                 continue
-            if q["key"] == "runtime_min" and "runtime" in answers:
+            if q["key"] == "runtime_min" and "runtime" in answers and origin.get("runtime") != "ai_inferred":
                 continue
             if q["key"] == "budget_krw" and budget is not None or q["key"] == "deadline" and deadline is not None:
                 continue
