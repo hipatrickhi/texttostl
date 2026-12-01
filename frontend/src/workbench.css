@@ -25,3 +25,4 @@
 .link-button{color:#3f62cf;text-decoration:underline;text-underline-offset:2px;font-size:inherit;padding:0;background:none;border:0;cursor:pointer}
 .ai-notice{display:flex;align-items:flex-start;gap:7px;margin-top:12px;padding:9px 11px;border:1px solid #f0d9a8;background:#fff8e8;color:#7a5310;border-radius:7px;font-size:11px;line-height:1.7}.ai-notice svg{flex-shrink:0;margin-top:3px}.ai-notice.partial{border-color:#e4e9f1;background:#f7f9fc;color:#5d6d83}
 .workspace-ai-notice:empty{display:none}.workspace-ai-notice .ai-notice{margin:0 0 10px}
+.wiring-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}.wiring-scroll>svg{display:block;width:100%;height:auto}.wiring-scroll path,.wiring-scroll circle{transition:opacity .15s}

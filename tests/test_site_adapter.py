@@ -38,3 +38,21 @@ def test_line_follower_car_wiring_becomes_connections():
     kinds = {c["kind"] for c in d["connections"]}
     assert {"power", "ground", "signal"} <= kinds
     assert all("#" not in c["from"] and "#" not in c["to"] for c in d["connections"])   # 'PRT-004#1' → 'PRT-004'
+
+
+def test_connections_have_stable_ids():
+    brief = "라인을 따라가는 로봇카, 예산 15만원"
+    a, b = _design(brief), _design(brief)
+    ids = [c["id"] for c in a["connections"]]
+    assert ids and all(isinstance(i, str) and ":" in i for i in ids)
+    assert len(ids) == len(set(ids))                                   # 겹치지 않음
+    assert ids == [c["id"] for c in b["connections"]]                  # 실행마다 같음
+
+
+def test_wire_steps_reference_connections():
+    d = _design("라인을 따라가는 로봇카, 예산 15만원")
+    ids = {c["id"] for c in d["connections"]}
+    linked = [s for s in d["steps"] if s.get("connections")]
+    assert linked                                                      # 배선 단계가 연결을 가리킴
+    for s in linked:
+        assert set(s["connections"]) <= ids                            # 없는 연결을 가리키지 않음

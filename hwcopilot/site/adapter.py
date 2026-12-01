@@ -238,13 +238,37 @@ def _connections(g: ProjectGraph, ids: set[str]) -> list[dict[str, Any]]:
             f"{wire['length_mm']} mm" if wire.get("length_mm") else "",
             f"최대 {net['i_a']} A" if net.get("i_a") else "",
         ) if x)
-        hub = members[0]
-        for other in members[1:]:
-            out.append({"from": hub[0], "fromPin": hub[1], "to": other[0], "toPin": other[1], "kind": kind, "note": note})
+        raw = [str(m) for m in net.get("members") or [] if _member(str(m))[0] in ids]
+        hub, hub_raw = members[0], raw[0]
+        for other, other_raw in zip(members[1:], raw[1:]):
+            out.append({"id": _conn_id(net, hub_raw, other_raw), "from": hub[0], "fromPin": hub[1],
+                        "to": other[0], "toPin": other[1], "kind": kind, "note": note})
     return out[:MAX_CONNECTIONS]
 
 
-def _steps(g: ProjectGraph, pid: str) -> list[dict[str, str]]:
+def _conn_id(net: dict[str, Any], a: str, b: str) -> str:
+    """연결 고정 id: 넷 이름 + 양 끝 멤버 ('GND:PRT-001.GND>PRT-004#1.GND'). 실행마다 같다 — 노드 id 가 아니라 이름·멤버로 만든다."""
+    return f"{net.get('name') or net['id']}:{a}>{b}"
+
+
+def _step_connections(s: dict[str, Any], conns: list[dict[str, Any]]) -> list[str]:
+    """배선 단계(wires 가 있는 Step)가 가리키는 연결 id. 단계의 부품이 하나로 정해지면 그 부품에 닿는 선만."""
+    wires = [w for w in s.get("wires") or [] if w.get("net")]
+    if not wires:
+        return []
+    common = set.intersection(*({_member(str(m))[0] for m in w.get("pins") or []} for w in wires))
+    out = []
+    for w in wires:
+        for c in conns:
+            if c["id"].split(":", 1)[0] != w["net"]:
+                continue
+            if len(common) == 1 and not ({c["from"], c["to"]} & common):
+                continue
+            out.append(c["id"])
+    return list(dict.fromkeys(out))
+
+
+def _steps(g: ProjectGraph, pid: str, conns: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     steps = _nodes(g, "Step")
     out = []
     for s in steps[:MAX_STEPS]:
@@ -253,7 +277,11 @@ def _steps(g: ProjectGraph, pid: str) -> list[dict[str, str]]:
             detail += f" 확인: {s['expected']}"
         if s.get("warning"):
             detail += f" 주의: {s['warning']}"
-        out.append({"title": _first_sentence(s.get("action") or s["id"]), "detail": detail.strip()})
+        item: dict[str, Any] = {"title": _first_sentence(s.get("action") or s["id"]), "detail": detail.strip()}
+        linked = _step_connections(s, conns or [])
+        if linked:
+            item["connections"] = linked
+        out.append(item)
     if len(steps) > MAX_STEPS:
         out.append({"title": f"나머지 {len(steps) - MAX_STEPS}단계",
                     "detail": f"전체 {len(steps)}단계와 단계별 시험은 상세 화면(/p/{pid})에서 볼 수 있어요."})
@@ -360,6 +388,7 @@ def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[
     if ai_line:
         summary += f" {ai_line}."
     n_parts = len(parts)
+    conns = _connections(g, set(colors))
     return {
         "title": (prompt.split(",")[0].strip() or "새 설계")[:80],
         "summary": summary,
@@ -369,8 +398,8 @@ def to_design(g: ProjectGraph, pid: str, prompt: str, ai: bool = False) -> dict[
         "assumptions": assumptions,
         "parts": parts,
         "primitives": primitives,
-        "connections": _connections(g, set(colors)),
-        "steps": _steps(g, pid),
+        "connections": conns,
+        "steps": _steps(g, pid, conns),
         "warnings": _warnings(g, ai_info["used"]),
         "ai": ai_info,
         "engine": {"projectId": pid, "detailUrl": f"/p/{pid}",
