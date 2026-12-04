@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f4f6fa" />
+  <title>제작 작업대 | Text to STL</title>
+  <meta name="description" content="설계 초안을 분석하고 부품별 국내 구매처를 찾아보는 제작 작업대." />
+  <meta property="og:title" content="제작 작업대 | Text to STL" />
+  <meta property="og:description" content="설계 초안부터 부품 구매처까지, 한 작업대에서 준비해요." />
+<style>
+:root{font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;color:#142442;background:#f4f6fa;font-synthesis:none;--line:#dbe3ef;--blue:#174cbe;--muted:#52627c;color-scheme:light}
+*,*::before,*::after{box-sizing:border-box}body{margin:0;line-height:1.72;word-break:keep-all}h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.25;text-wrap:balance}a{color:var(--blue)}button,input,textarea,select{font:inherit}button,a,input,select,textarea{touch-action:manipulation}button{cursor:pointer}button:disabled{cursor:wait;opacity:.66}[hidden]{display:none!important}:focus-visible{outline:3px solid #2b65de;outline-offset:3px}
+.shell{width:min(1120px,calc(100% - 56px));margin:auto}.top{background:#fff;border-bottom:1px solid var(--line)}.top-inner,.brand,nav{display:flex;align-items:center}.top-inner{justify-content:space-between;min-height:72px;gap:20px}.brand{text-decoration:none;color:#142442;gap:11px;font-weight:800;line-height:1.2}.brand small{display:block;color:var(--muted);font-size:.73rem;font-weight:600;margin-top:3px}.mark,.step{display:grid;place-items:center;border-radius:10px}.mark{width:37px;height:37px;background:#164bc0;color:white}.mark svg{width:24px}.top nav{gap:24px}.top nav a{font-size:.88rem;font-weight:700;color:#2c456b;text-decoration:none;padding-block:10px}.top nav a:hover,.text-button:hover{text-decoration:underline}
+.intro{display:grid;grid-template-columns:minmax(0,1fr) 34%;align-items:center;gap:18px;margin:26px 0 24px;background:#142442;color:#fff;border-radius:16px;padding:25px 34px;overflow:hidden}.intro h1{font-size:clamp(1.85rem,4vw,2.75rem);font-weight:820;margin:3px 0 8px}.intro p{color:#cad8ef}.intro .kicker{font-size:.81rem;font-weight:750;color:#aaccff}.drawing{display:block;width:100%;max-height:145px}.work-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);gap:18px}.panel{background:white;border:1px solid var(--line);border-radius:14px;padding:23px 26px;min-width:0}.section-head{display:flex;align-items:flex-start;gap:13px;margin-bottom:17px}.section-head h2,.progress h2{font-size:1.24rem}.section-head p,.muted{font-size:.88rem;color:var(--muted);margin-top:4px}.step{width:34px;height:34px;background:#eaf0ff;color:#204fba;font-size:.79rem;font-weight:850;flex:none;font-variant-numeric:tabular-nums}.mode{display:flex;gap:5px;padding:4px;background:#f0f3f8;border-radius:9px;width:fit-content;margin:0 0 13px}.mode label{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:6px;cursor:pointer;color:#3b4d69}.mode label:has(:checked){background:white;color:#174cbe;box-shadow:0 1px 3px #17345a22}.mode input{accent-color:var(--blue);margin:0}.label-line,.table-head{display:flex;justify-content:space-between;align-items:center;gap:10px}label{display:block;font-size:.88rem;font-weight:750}.text-button{border:0;background:none;color:var(--blue);font-size:.82rem;padding:3px 0;font-weight:700}.hint{margin-top:5px;color:var(--muted);font-size:.79rem}
+textarea,input[type=search],input[type=file],select{width:100%;min-width:0;background:#f8faff;color:#142442;border:1px solid #ccd8e9;border-radius:8px;padding:8px 10px;margin-top:5px}textarea{display:block;min-height:89px;resize:vertical}textarea::placeholder,input::placeholder{color:#667690}input[type=file]{cursor:pointer;font-size:.84rem}input::file-selector-button{font:inherit;font-weight:750;margin-right:9px;border:0;border-radius:5px;color:#204fba;background:#e7efff;padding:3px 8px;cursor:pointer}.primary,.secondary{font-weight:750;border-radius:8px;border:1px solid transparent;min-height:40px;padding:7px 13px;font-size:.89rem}.primary{background:#1b50c5;color:white;margin-top:13px}.primary span{margin-left:13px}.primary:hover:not(:disabled){background:#103c9c}.secondary{background:white;color:#234573;border-color:#bfcee3}.secondary:hover:not(:disabled){background:#edf3ff}.secondary:disabled{cursor:default}.error{color:#aa263a;font-size:.85rem;margin-top:7px;overflow-wrap:anywhere}
+.progress ol{list-style:none;padding:0;margin:13px 0 10px}.progress li{display:grid;grid-template-columns:13px minmax(0,1fr) auto;gap:9px;align-items:center;border-bottom:1px solid #ebeff6;padding:8px 0}.progress li strong,.progress li small{display:block}.progress li strong{font-size:.88rem}.progress li small{font-size:.75rem;color:var(--muted)}.dot{width:9px;height:9px;border-radius:50%;border:2px solid #8494ab}.dot.ready{background:#2b62cf;border-color:#2b62cf}.stage-tag{color:#234eaa;background:#eaf1ff;border-radius:20px;padding:1px 8px;font-size:.72rem;font-weight:750}.stage-tag.pending{color:#4b5b70;background:#eff2f6}.next-link{display:inline-block;font-size:.8rem;font-weight:750;text-decoration:none;padding:5px 0}.next-link:hover{text-decoration:underline}
+.parts,.results{margin-top:18px}.upload-bar{display:flex;gap:14px;align-items:center;background:#f4f7fc;border:1px dashed #bbcae1;border-radius:10px;padding:12px 14px}.upload-bar>div{flex:1;min-width:0}.upload-bar input{max-width:480px;background:white}.upload-bar button{flex:none}.parts-note{font-size:.79rem;color:var(--muted);margin-top:12px}.filters{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:10px;margin-top:16px}.table-head{margin:14px 0 8px}.table-head p{font-size:.85rem;font-weight:750;overflow-wrap:anywhere}.table-scroll{overflow:auto;max-height:530px;border:1px solid var(--line);border-radius:9px}table{border-collapse:collapse;width:100%;min-width:525px;text-align:left;font-size:.86rem}th,td{padding:8px 10px;vertical-align:top;overflow-wrap:anywhere}thead{background:#eef3fc}tbody tr{border-top:1px solid var(--line);content-visibility:auto}td small{display:block;color:var(--muted)}.links{display:flex;flex-wrap:wrap;gap:4px 8px}.links a{font-size:.8rem}.quantity{font-variant-numeric:tabular-nums}.result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.result-grid section{border:1px solid var(--line);border-radius:9px;padding:12px 15px;overflow-wrap:anywhere}.result-grid h3{font-size:1rem}.result-grid ul{padding-left:20px;margin:7px 0 0;font-size:.85rem}.result-grid li+li{margin-top:3px}.result-grid .muted{margin:0}.result-grid .warnings{background:#fff8e7;border-color:#e3c778}.skip,.sr-only{position:absolute}.sr-only,.skip:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.skip:focus{z-index:2;top:7px;left:7px;background:white;padding:6px 12px}section[id]{scroll-margin-top:15px}footer{font-size:.79rem;color:var(--muted);padding:20px 0 27px}
+@media(max-width:760px){.shell{width:calc(100% - 32px)}.intro{grid-template-columns:minmax(0,1fr) 25%;padding:22px}.work-grid{grid-template-columns:minmax(0,1fr)}.filters{grid-template-columns:1fr 1fr}}
+@media(max-width:480px){.top-inner{min-height:61px;gap:7px}.top nav{gap:9px}.top nav a{font-size:.8rem}.brand{gap:7px}.mark{width:30px;height:30px}.mark svg{width:19px}.intro{display:block;margin:16px 0;padding:17px 19px}.intro p{font-size:.88rem}.desktop,.drawing{display:none}.panel{padding:16px}.upload-bar{align-items:flex-start;flex-direction:column;gap:8px}.upload-bar>div{width:100%}.result-grid{grid-template-columns:minmax(0,1fr)}.table-head{flex-wrap:wrap}.table-head button{min-height:36px}}
+.page-controls{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px;color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+@media(max-width:560px){table{min-width:0;table-layout:fixed;font-size:.78rem}th,td{padding:8px 5px}th:first-child,td:first-child{padding-left:8px}th:nth-child(1){width:32%}th:nth-child(2){width:16%}th:nth-child(3){width:12%}th:nth-child(4){width:40%}.links{display:grid;gap:4px}.links a{font-size:.76rem;min-height:24px;overflow-wrap:anywhere}}
+
+</style>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <header class="top"><div class="shell top-inner">
+    <a class="brand" href="#main"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5v5" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/></svg></span><span>제작 작업대<small translate="no">Text to STL</small></span></a>
+    <nav aria-label="작업대 메뉴"><a href="#design">설계 시작</a><a href="#parts">부품 구매</a></nav>
+  </div></header>
+  <main class="shell" id="main" tabindex="-1">
+    <section class="intro" aria-labelledby="title">
+      <div><p class="kicker">설계부터 구매 준비까지</p><h1 id="title">아이디어를 제작 계획으로</h1><p>만들고 싶은 기계를 설명하거나 계획서를 올려 주세요.<br class="desktop" /> 요구사항부터 정리하고, 부품별 국내 구매처를 찾아봐요.</p></div>
+      <svg class="drawing" viewBox="0 0 340 145" fill="none" aria-hidden="true">
+        <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0v16" stroke="#32466e" fill="none" opacity=".7"/></pattern></defs>
+        <path d="M10 8h320v130H10z" fill="url(#grid)"/><g stroke="#7593d2" stroke-dasharray="4 4"><path d="M34 111h271M116 9v121M248 9v120M45 32h224M51 79l65-37m132 46 60-34"/></g>
+        <g stroke="#a8c6ff" stroke-width="1.6" stroke-linejoin="round"><path d="m78 80 94-49 91 48-94 49z" fill="#23416f"/><path d="M78 80v8l91 47 94-49v-7m-94 49v7"/><path d="m119 77 51-27 52 27-52 27z" fill="#345993"/><path d="M119 77v18l51 27 52-27V77m-52 27v18"/><path d="m139 72 32-17 30 16-32 17z" fill="#162b4b"/><path d="M171 55V29m-4 4 4-4 4 4m47 44 37-20h43M119 95 82 115H46"/></g>
+        <g fill="#a8c6ff"><circle cx="95" cy="81" r="3"/><circle cx="171" cy="114" r="2"/><circle cx="244" cy="81" r="3"/><circle cx="300" cy="57" r="3"/><circle cx="46" cy="115" r="3"/></g>
+      </svg>
+    </section>
+    <div class="work-grid">
+      <section class="panel" id="design" aria-labelledby="design-title">
+        <div class="section-head"><span class="step" aria-hidden="true">01</span><div><h2 id="design-title">설계 시작</h2><p>목적과 원하는 조건을 알려 주세요.</p></div></div>
+        <form id="design-form" autocomplete="off">
+          <div class="mode"><label><input type="radio" name="mode" value="text" checked />직접 입력</label><label><input type="radio" name="mode" value="file" />계획서 첨부</label></div>
+          <div id="text-input"><div class="label-line"><label for="brief">만들고 싶은 기계</label><button type="button" class="text-button" id="fill-example">예시 넣기</button></div>
+            <textarea id="brief" name="brief" maxlength="12000" placeholder="예: 장애물을 피하는 실내 로봇카를 만들고 싶어요. 예산은 15만원이고, 20분 이상 움직이면 좋겠어요…" aria-describedby="brief-hint"></textarea><p class="hint" id="brief-hint">용도, 예산, 크기나 작동 시간 등을 적으면 좋아요.</p>
+          </div>
+          <div id="plan-input" hidden><label for="plan-file">계획서 파일</label><input type="file" id="plan-file" name="plan" accept=".pdf,.txt,.md" aria-describedby="plan-hint" /><p class="hint" id="plan-hint">텍스트를 선택할 수 있는 PDF, TXT, MD · 최대 10 MB, PDF 30쪽</p></div>
+          <p class="error" id="design-error" role="alert" hidden></p>
+          <button type="submit" class="primary" id="start" disabled>이 파일에서는 설계 분석 불가</button><p class="hint">이 HTML은 작업대 화면과 부품 CSV 기능을 확인하는 파일이에요. 설계 분석은 앱 미리보기 또는 전체 프로젝트에서 사용할 수 있어요.</p>
+        </form>
+      </section>
+      <section class="panel progress" aria-labelledby="progress-title">
+        <h2 id="progress-title">제작 단계</h2><p class="muted">분석이 끝나면 아래에서 결과를 확인해요.</p>
+        <ol><li><span class="dot ready" aria-hidden="true"></span><div><strong>요구사항 분석</strong><small>목표와 조건 정리</small></div><span class="stage-tag" id="stage-req">분석 가능</span></li>
+          <li><span class="dot ready" aria-hidden="true"></span><div><strong>시스템 구성</strong><small>필요한 기능과 연결 정리</small></div><span class="stage-tag" id="stage-sys">분석 가능</span></li>
+          <li><span class="dot" aria-hidden="true"></span><div><strong>3D 모델 · STL</strong><small>형상 설계와 파일 내보내기</small></div><span class="stage-tag pending">미구현</span></li>
+          <li><span class="dot" aria-hidden="true"></span><div><strong>배선 안내</strong><small>선택한 부품의 핀과 연결 방법</small></div><span class="stage-tag pending">미구현</span></li></ol>
+        <a class="next-link" href="#parts">부품 CSV가 있다면 구매처 찾기로 <span aria-hidden="true">↘</span></a>
+      </section>
+    </div>
+    <p id="design-status" class="sr-only" role="status"></p>
+    <section class="panel results" id="results" aria-labelledby="result-title" hidden><div class="section-head"><div><h2 id="result-title" tabindex="-1">설계 분석 결과</h2><p id="result-summary"></p></div></div><div id="result-content" class="result-grid"></div></section>
+    <section class="panel parts" id="parts" aria-labelledby="parts-title">
+      <div class="section-head"><span class="step" aria-hidden="true">02</span><div><h2 id="parts-title">부품 구매처 찾기</h2><p>부품 목록 CSV를 올리면, 품목별로 국내 쇼핑몰 검색 링크를 만들어요.</p></div></div>
+      <div class="upload-bar"><div><label for="parts-file">부품 목록 CSV</label><input type="file" id="parts-file" name="parts" accept=".csv,text/csv" aria-describedby="csv-hint" /><p class="hint" id="csv-hint">품명 열은 필수예요. 규격, 수량, 분류, 상품 링크 열은 선택이에요.</p></div><button type="button" class="secondary" id="sample-parts">예시로 확인하기</button></div>
+      <p id="parts-error" class="error" role="alert" hidden></p>
+      <div id="parts-list" hidden>
+        <div class="filters"><div><label for="part-query">부품 검색</label><input id="part-query" type="search" name="q" autocomplete="off" placeholder="품명, 모델명, 규격…" /></div><div><label for="part-category">부품 분류</label><select id="part-category" name="category"><option value="">전체 분류</option></select></div><div><label for="part-store">구매처</label><select id="part-store" name="store"><option value="">전체 구매처</option></select></div><div><label for="part-type">링크 유형</label><select id="part-type" name="kind"><option value="">전체 유형</option><option value="direct">CSV 상품 링크</option><option value="search">쇼핑몰 검색</option></select></div></div>
+        <div class="table-head"><p id="parts-count" role="status"></p><button type="button" class="secondary" id="download-parts">필터 결과 CSV 저장</button></div>
+        <div class="table-scroll" role="region" aria-label="부품별 구매처 표" tabindex="0"><table><thead><tr><th scope="col">부품 / 규격</th><th scope="col">분류</th><th scope="col">수량</th><th scope="col">구매 링크</th></tr></thead><tbody id="parts-body"></tbody></table></div>
+        <div class="page-controls" id="part-pages" hidden><button class="secondary" type="button" id="prev-parts">이전</button><span id="page-status" role="status"></span><button class="secondary" type="button" id="next-parts">다음</button></div>
+      </div>
+      <p class="parts-note">검색 링크는 상품 페이지가 아니에요. 구매 전 모델명, 가격, 재고와 국내 배송 여부를 판매처에서 확인해 주세요.</p>
+    </section>
+    <footer>계획서 원본과 부품 CSV는 별도로 저장하지 않아요. 필요한 목록은 CSV로 내려받아 보관해 주세요.</footer>
+  </main>
+  <script>
+const columns = {
+  name: ['품명', '부품명', '품목명', '품목', '상품명', '물품명', '부품', '이름', 'part', 'partname', 'name', 'item', 'itemname', 'description', 'partnumber', 'mpn'],
+  spec: ['규격', '사양', '모델', '모델명', '부품번호', '모델번호', '모델규격', 'spec', 'specification', 'model', 'partnumber', 'mpn', 'value'],
+  quantity: ['수량', '개수', 'qty', 'quantity', 'count'],
+  category: ['분류', '부품분류', '종류', '카테고리', 'category', 'type', 'group'],
+  url: ['링크', '구매링크', '상품링크', '상품url', '구매url', 'url', 'link', 'producturl', 'purchaseurl'],
+};
+
+const sample = `품명,규격,수량,분류\n마이크로컨트롤러 보드,Arduino Uno R3,1,제어\n초음파 거리 센서,HC-SR04,1,센서\n육각 너트,M3,8,기구`;
+const shops = [
+  ['네이버 플러스스토어', 'https://search.shopping.naver.com/ns/search', 'query'],
+  ['디바이스마트', 'https://www.devicemart.co.kr/goods/search', 'search_text'],
+];
+
+function decodeFile(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 254 && bytes[1] === 255) return new TextDecoder('utf-16be').decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder('euc-kr').decode(bytes); }
+}
+
+function readRows(text) {
+  const first = text.match(/^(?:"(?:[^"]|"")*"|[^"\r\n])*/)?.[0] ?? '';
+  const delimiter = !first.includes(',') && first.includes('\t') ? '\t' : ',';
+  let row = [], value = '', quoted = false, closed = false;
+  const rows = [];
+  function cell() { row.push(value.trim()); value = ''; closed = false; }
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char !== '"') value += char;
+      else if (text[i + 1] === '"') { value += '"'; i++; }
+      else { quoted = false; closed = true; }
+    } else if (char === delimiter) cell();
+    else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[i + 1] === '\n') i++;
+      cell(); if (row.some(Boolean)) rows.push(row); row = [];
+    } else if (closed && char !== ' ') throw new Error('따옴표로 감싼 셀의 형식을 확인해 주세요.');
+    else if (char === '"' && !value.trim()) { value = ''; quoted = true; }
+    else if (!closed) value += char;
+  }
+  if (quoted) throw new Error('닫히지 않은 따옴표가 있어요. CSV를 확인해 주세요.');
+  cell(); if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+
+const normalize = (value) => value.toLowerCase().normalize('NFKC').replace(/[\s_\-()/]/g, '');
+const maxItems = 1000;
+
+function parseParts(text) {
+  const [head = [], ...rows] = readRows(text.replace(/^\uFEFF/, '').trimStart());
+  const index = Object.fromEntries(Object.entries(columns).map(([key, names]) => [key, head.findIndex((h) => names.includes(normalize(h)))]));
+  if (index.name < 0) throw new Error('첫 줄에 “품명”, “부품명” 또는 “name” 열을 넣어 주세요.');
+  if (rows.length > maxItems) throw new Error('CSV 하나에 품목을 1,000개까지 올릴 수 있어요.');
+  let skipped = 0, invalidLinks = 0;
+  const parts = rows.flatMap((row) => {
+    const get = (key) => row[index[key]] ?? '';
+    const name = get('name');
+    if (!name) { skipped++; return []; }
+    const spec = index.spec === index.name ? '' : get('spec');
+    const search = [name, spec].filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 160);
+    const links = shops.map(([store, base, param]) => {
+      const url = new URL(base);
+      url.searchParams.set(param, search);
+      return { store, kind: 'search', url: url.href };
+    });
+    if (get('url')) for (const value of get('url').split(/\r?\n|\s*\|\s*/).map((s) => s.trim()).filter(Boolean)) {
+      try {
+        const url = new URL(value);
+        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error();
+        const host = url.hostname.replace(/^www\./, '');
+        const store = host === 'devicemart.co.kr' ? '디바이스마트' : /^(?:smartstore|brand|shopping|search\.shopping)\.naver\.com$/.test(host) ? '네이버 플러스스토어' : host;
+        if (!links.some((link) => link.url === url.href)) links.unshift({ store, kind: 'direct', url: url.href });
+      } catch { invalidLinks++; }
+    }
+    return [{ name, spec, quantity: get('quantity'), category: get('category') || '미분류', links }];
+  });
+  if (!parts.length) throw new Error('품명이 있는 부품을 한 줄 이상 넣어 주세요.');
+  return { parts, skipped, invalidLinks };
+}
+
+function filterParts(parts, { query, category, store, kind }) {
+  const tokens = query.trim().toLowerCase().normalize('NFKC').split(/\s+/).filter(Boolean);
+  return parts.flatMap((part) => {
+    if (category && part.category !== category) return [];
+    const haystack = `${part.name} ${part.spec}`.toLowerCase().normalize('NFKC');
+    if (!tokens.every((token) => haystack.includes(token))) return [];
+    const links = part.links.filter((link) => (!store || link.store === store) && (!kind || link.kind === kind));
+    return links.length ? [{ ...part, links }] : [];
+  });
+}
+
+function exportParts(parts) {
+  function csv(value) {
+    const safe = /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(value) ? `'${value}` : value;
+    return `"${safe.replaceAll('"', '""')}"`;
+  }
+  const rows = [['품명', '규격', '수량', '분류', '구매처', '링크 유형', '링크']];
+  for (const { name, spec, quantity, category, links } of parts) for (const { store, kind, url } of links) {
+    rows.push([name, spec, quantity, category, store, kind === 'direct' ? 'CSV 상품 링크' : '쇼핑몰 검색', url]);
+  }
+  return '\uFEFF' + rows.map((row) => row.map(csv).join(',')).join('\r\n');
+}
+
+
+const $ = (id) => document.getElementById(id);
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function message(id, text = '') {
+  $(id).textContent = text;
+  $(id).hidden = !text;
+}
+
+const form = $('design-form');
+const brief = $('brief');
+const planFile = $('plan-file');
+const start = $('start');
+const startLabel = '설계 분석 시작';
+const number = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 });
+let sourceDirty = false;
+let hasOwnParts = false;
+window.addEventListener('beforeunload', (event) => {
+  if (sourceDirty || hasOwnParts) { event.preventDefault(); event.returnValue = ''; }
+});
+
+function setMode() {
+  const isFile = form.elements.mode.value === 'file';
+  $('plan-input').hidden = !isFile;
+  $('text-input').hidden = isFile;
+  message('design-error');
+}
+form.querySelectorAll('[name=mode]').forEach((radio) => radio.addEventListener('change', setMode));
+brief.addEventListener('input', () => { sourceDirty = Boolean(brief.value.trim() || planFile.files.length); message('design-error'); });
+planFile.addEventListener('change', () => { sourceDirty = Boolean(brief.value.trim() || planFile.files.length); message('design-error'); });
+$('fill-example').addEventListener('click', () => {
+  if (brief.value.trim() && !window.confirm('입력한 설계 내용을 예시로 바꿀까요?')) return;
+  brief.value = '장애물을 피하는 실내 로봇카를 만들고 싶어요. 예산은 15만원이고 20분 이상 작동하면 좋겠어요.';
+  sourceDirty = true;
+  message('design-error');
+  brief.focus();
+});
+
+function setStage(id, outcome) {
+  const tag = $(id);
+  const ok = outcome?.status === 'ok';
+  tag.textContent = ok ? '분석 완료' : '추가 확인';
+  tag.classList.toggle('pending', !ok);
+}
+function resultGroup(title, items, empty, className) {
+  const section = el('section', null, className);
+  section.append(el('h3', title));
+  if (!items.length) section.append(el('p', empty, 'muted'));
+  else { const ul = el('ul'); ul.append(...items.map((item) => el('li', item))); section.append(ul); }
+  return section;
+}
+function reqText(item) {
+  const unit = item.unit === 'KRW' ? '원' : item.unit;
+  const target = item.target == null ? '미정' : typeof item.target === 'number' ? number.format(item.target) : item.target;
+  const value = item.target == null || !unit ? target : `${target}${unit === '원' ? '' : ' '}${unit}`;
+  const marks = [item.verified === 'unverified' || item.verified === 'ai_estimate' ? '추정' : '', item.feasible === false ? '실현 가능성 확인' : ''].filter(Boolean);
+  return `${item.text}: ${value}${marks.length ? ` (${marks.join(' · ')})` : ''}`;
+}
+function showResult(result) {
+  const req = result.outcomes.find((x) => x.engine === 'E1');
+  const sys = result.outcomes.find((x) => x.engine === 'E2');
+  setStage('stage-req', req); setStage('stage-sys', sys);
+  const summary = `요구사항 ${number.format(result.requirements.length)}개 · 기능 블록 ${number.format(result.blocks.length)}개. 규칙으로 만든 초안이에요.`;
+  $('result-summary').textContent = summary;
+  $('result-content').replaceChildren(
+    resultGroup('요구사항', result.requirements.map(reqText), '정리된 요구사항이 없어요.'),
+    resultGroup('필요한 기능', result.blocks, '정리된 기능 블록이 없어요.'),
+    resultGroup('기능 블록 연결', result.links.map(({ from, to, kind }) => `${from} → ${to}${kind ? ` (${({ power: '전원', signal: '신호', mechanical: '기계 연결' })[kind] || kind})` : ''}`), '정리된 기능 연결이 없어요.'),
+    resultGroup('확인이 필요한 조건', result.questions, '추가로 남은 질문이 없어요.', 'warnings'),
+  );
+  $('results').hidden = false;
+  $('design-status').textContent = summary;
+  $('result-title').focus();
+}
+
+form.addEventListener('submit', (event) => event.preventDefault());
+
+const fileInput = $('parts-file');
+const filters = { query: $('part-query'), category: $('part-category'), store: $('part-store'), kind: $('part-type') };
+const size = 30;
+let parts = [], visible = [], fromSample = false, page = 1, skipped = 0, invalidLinks = 0;
+
+function options(select, title, values) {
+  select.replaceChildren(new Option(title, ''), ...[...values].sort((a, b) => a.localeCompare(b, 'ko')).map((v) => new Option(v, v)));
+}
+function renderParts() {
+  visible = filterParts(parts, Object.fromEntries(Object.entries(filters).map(([key, node]) => [key, node.value])));
+  const count = visible.reduce((sum, part) => sum + part.links.length, 0);
+  $('parts-count').textContent = `${fromSample ? '예시 · ' : ''}${number.format(visible.length)} / ${number.format(parts.length)}개 품목 · 링크 ${number.format(count)}개${skipped ? ` · 품명 누락 ${number.format(skipped)}행 제외` : ''}${invalidLinks ? ` · 잘못된 링크 ${number.format(invalidLinks)}개 제외` : ''}`;
+  $('download-parts').disabled = !visible.length;
+  const last = Math.max(1, Math.ceil(visible.length / size));
+  page = Math.min(last, page);
+  $('part-pages').hidden = last < 2;
+  $('page-status').textContent = `${page} / ${last}쪽`;
+  $('prev-parts').disabled = page === 1;
+  $('next-parts').disabled = page === last;
+  const rows = visible.slice((page - 1) * size, page * size).map(({ name, spec, quantity, category, links }) => {
+    const row = el('tr');
+    const item = el('td'); item.append(el('strong', name)); if (spec) item.append(el('small', spec));
+    const vendors = el('td'); const wrapper = el('div', null, 'links');
+    for (const { kind, store, url } of links) {
+      const label = `${store} ${kind === 'direct' ? '상품' : '검색'}`;
+      const link = el('a', label);
+      Object.assign(link, { href: url, target: '_blank', rel: 'noopener noreferrer' });
+      link.setAttribute('aria-label', `${name} · ${label} (새 탭)`);
+      wrapper.append(link);
+    }
+    vendors.append(wrapper);
+    row.append(item, el('td', category), el('td', quantity || '—', 'quantity'), vendors);
+    return row;
+  });
+  if (!rows.length) { const row = el('tr'), cell = el('td', '조건에 맞는 품목이 없어요. 검색어나 필터를 바꿔 주세요.'); cell.colSpan = 4; row.append(cell); rows.push(row); }
+  $('parts-body').replaceChildren(...rows);
+}
+function loadParts(csv, isSample) {
+  ({ parts, skipped, invalidLinks } = parseParts(csv));
+  fromSample = isSample;
+  hasOwnParts = !isSample;
+  page = 1;
+  options(filters.category, '전체 분류', new Set(parts.map((part) => part.category)));
+  options(filters.store, '전체 구매처', new Set(parts.flatMap((part) => part.links.map((link) => link.store))));
+  filters.query.value = ''; filters.kind.value = '';
+  $('parts-list').hidden = false;
+  renderParts();
+}
+fileInput.addEventListener('change', async () => {
+  message('parts-error');
+  const file = fileInput.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error('2 MB 이하인 CSV만 올릴 수 있어요.');
+    loadParts(decodeFile(await file.arrayBuffer()), false);
+  } catch (error) { message('parts-error', error.message); fileInput.value = ''; }
+});
+$('sample-parts').addEventListener('click', () => {
+  if (hasOwnParts && !window.confirm('올려 둔 부품 목록을 예시로 바꿀까요?')) return;
+  message('parts-error'); fileInput.value = ''; loadParts(sample, true);
+});
+for (const [key, node] of Object.entries(filters)) node.addEventListener(key === 'query' ? 'input' : 'change', () => { page = 1; renderParts(); });
+$('prev-parts').addEventListener('click', () => { page--; renderParts(); if ($('prev-parts').disabled) $('next-parts').focus(); });
+$('next-parts').addEventListener('click', () => { page++; renderParts(); if ($('next-parts').disabled) $('prev-parts').focus(); });
+$('download-parts').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([exportParts(visible)], { type: 'text/csv;charset=utf-8' }));
+  const anchor = el('a'); Object.assign(anchor, { href: url, download: fromSample ? '부품-구매처-예시.csv' : '부품-구매처.csv' });
+  document.body.append(anchor); anchor.click(); anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+setMode();
+
+</script>
+</body>
+</html>
